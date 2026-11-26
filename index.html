@@ -232,6 +232,7 @@
     ar-modes="webxr scene-viewer quick-look"
     ar-scale="auto"
     ar-placement="floor"
+    xr-environment
     shadow-intensity="1"
     exposure="1"
     alt="Uploaded 3D GLB Model">
@@ -266,8 +267,8 @@
         <span id="scale-val">1.0x</span>
       </div>
       <button class="btn btn-primary" id="upload-btn">Upload GLB</button>
-      <button class="btn btn-ar" id="ar-btn">Place in AR (WebXR)</button>
-      <button class="btn" id="cam-btn">Live Camera</button>
+      <button class="btn btn-ar" id="ar-btn">Place on Floor (AR)</button>
+      <button class="btn" id="cam-btn">Camera Overlay</button>
       <button class="btn" id="rotate-btn">Auto-Rotate</button>
     </div>
   </div>
@@ -362,7 +363,15 @@
       showToast('View and scale reset.');
     });
 
-    // Native AR (WebXR / Scene Viewer / Quick Look)
+    // Native AR (WebXR / Scene Viewer / Quick Look) - locks model onto floor
+    viewer.addEventListener('ar-status', (event) => {
+      if (event.detail.status === 'session-started') {
+        showToast('Floor scan karein aur tap kar ke model fix karein.', 5000);
+      } else if (event.detail.status === 'failed') {
+        showToast('AR start nahi ho saka. Chrome aur Google Play Services for AR check karein.', 5000);
+      }
+    });
+
     arBtn.addEventListener('click', async () => {
       if (!viewer.src) {
         showToast('Please upload a .glb model first.');
@@ -370,12 +379,15 @@
       }
       if (viewer.canActivateAR) {
         try {
+          if (cameraStream) {
+            camBtn.click(); // Stop overlay camera before entering WebXR
+          }
           await viewer.activateAR();
         } catch (err) {
-          showToast('AR failed to start. Try Live Camera mode instead.');
+          showToast('AR failed to start. Chrome aur Google Play Services for AR check karein.');
         }
       } else {
-        showToast('WebXR AR requires HTTPS on mobile. Use Live Camera mode or host over HTTPS.');
+        showToast('Floor AR ke liye mobile Chrome + Google Play Services for AR zaroori hai.');
       }
     });
 
@@ -388,7 +400,7 @@
         camFeed.classList.remove('active');
         viewer.classList.remove('camera-active');
         camBtn.classList.remove('btn-active');
-        camBtn.textContent = 'Live Camera';
+        camBtn.textContent = 'Camera Overlay';
         return;
       }
 
