@@ -362,6 +362,7 @@
       <button class="btn btn-primary" id="upload-btn">Upload GLB</button>
       <button class="btn btn-ar" id="ar-btn">Place on Floor (AR)</button>
       <button class="btn" id="cam-btn">Camera Overlay</button>
+      <button class="btn" id="move-btn" style="display: none;">Move Position</button>
       <button class="btn" id="rotate-btn">Auto-Rotate</button>
     </div>
   </div>
@@ -377,6 +378,7 @@
     const scaleVal = document.getElementById('scale-val');
     const camFeed = document.getElementById('camera-feed');
     const camBtn = document.getElementById('cam-btn');
+    const moveBtn = document.getElementById('move-btn');
     const arBtn = document.getElementById('ar-btn');
     const rotateBtn = document.getElementById('rotate-btn');
     const resetBtn = document.getElementById('reset-btn');
@@ -384,6 +386,12 @@
 
     let currentObjectUrl = null;
     let cameraStream = null;
+    let moveMode = false;
+    let offsetX = 0;
+    let offsetY = 0;
+    let dragStartX = 0;
+    let dragStartY = 0;
+    let isDragging = false;
 
     function showToast(msg, duration = 3500) {
       statusToast.textContent = msg;
@@ -450,18 +458,55 @@
       scaleSlider.value = '1';
       scaleVal.textContent = '1.0x';
       viewer.scale = '1 1 1';
+      offsetX = 0;
+      offsetY = 0;
+      viewer.style.transform = 'translate(0px, 0px)';
       viewer.cameraOrbit = 'auto auto auto';
       viewer.cameraTarget = 'auto auto auto';
       viewer.fieldOfView = 'auto';
       showToast('View and scale reset.');
     });
 
-    // Native AR (WebXR / Scene Viewer / Quick Look) - locks model onto floor
+    // Move Position mode for Camera Overlay
+    moveBtn.addEventListener('click', () => {
+      moveMode = !moveMode;
+      if (moveMode) {
+        moveBtn.classList.add('btn-active');
+        moveBtn.textContent = 'Done Moving';
+        viewer.removeAttribute('camera-controls');
+        showToast('Ab 1 ungli se model ko drag kar ke floor par rakhein.');
+      } else {
+        moveBtn.classList.remove('btn-active');
+        moveBtn.textContent = 'Move Position';
+        viewer.setAttribute('camera-controls', '');
+        showToast('Rotate & Zoom mode active.');
+      }
+    });
+
+    viewer.addEventListener('pointerdown', (e) => {
+      if (!moveMode) return;
+      isDragging = true;
+      dragStartX = e.clientX - offsetX;
+      dragStartY = e.clientY - offsetY;
+    });
+
+    window.addEventListener('pointermove', (e) => {
+      if (!moveMode || !isDragging) return;
+      offsetX = e.clientX - dragStartX;
+      offsetY = e.clientY - dragStartY;
+      viewer.style.transform = `translate(${offsetX}px, ${offsetY}px)`;
+    });
+
+    window.addEventListener('pointerup', () => {
+      isDragging = false;
+    });
+
+    // Native AR (WebXR) - locks model onto floor
     viewer.addEventListener('ar-status', (event) => {
       if (event.detail.status === 'session-started') {
         showToast('Floor scan karein aur tap kar ke model fix karein.', 5000);
       } else if (event.detail.status === 'failed') {
-        showToast('AR start nahi ho saka. Chrome aur Google Play Services for AR check karein.', 5000);
+        showToast('AR start nahi ho saka. Phone WebXR/ARCore support nahi karta.', 5000);
       }
     });
 
@@ -470,21 +515,35 @@
         showToast('Please upload a .glb model first.');
         return;
       }
-      if (viewer.canActivateAR) {
+
+      let webxrSupported = false;
+      if (navigator.xr && navigator.xr.isSessionSupported) {
         try {
-          if (cameraStream) {
-            camBtn.click(); // Stop overlay camera before entering WebXR
-          }
-          await viewer.activateAR();
-        } catch (err) {
-          showToast('AR failed to start. Chrome aur Google Play Services for AR check karein.');
+          webxrSupported = await navigator.xr.isSessionSupported('immersive-ar');
+        } catch (_) {
+          webxrSupported = false;
         }
-      } else {
-        showToast('Floor AR ke liye mobile Chrome + Google Play Services for AR zaroori hai.');
+      }
+
+      if (!webxrSupported) {
+        showToast('Is phone mein WebXR Floor AR (ARCore) supported nahi hai. Camera Overlay use karein.', 5000);
+        if (!cameraStream) {
+          camBtn.click();
+        }
+        return;
+      }
+
+      try {
+        if (cameraStream) {
+          camBtn.click();
+        }
+        await viewer.activateAR();
+      } catch (err) {
+        showToast('AR start nahi ho saka: ' + (err?.message || 'Unknown error'), 5000);
       }
     });
 
-    // Live Camera Overlay Fallback (works on any mobile browser over HTTPS or localhost)
+    // Live Camera Overlay Fallback (works on any mobile browser over HTTPS)
     camBtn.addEventListener('click', async () => {
       if (cameraStream) {
         cameraStream.getTracks().forEach((t) => t.stop());
@@ -494,11 +553,13 @@
         viewer.classList.remove('camera-active');
         camBtn.classList.remove('btn-active');
         camBtn.textContent = 'Camera Overlay';
+        moveBtn.style.display = 'none';
+        if (moveMode) moveBtn.click();
         return;
       }
 
       if (!navigator.mediaDevices?.getUserMedia) {
-        showToast('Camera API unavailable. Open this page over HTTPS or localhost.');
+        showToast('Camera API unavailable. Open this page over HTTPS.');
         return;
       }
 
@@ -512,7 +573,8 @@
         viewer.classList.add('camera-active');
         camBtn.classList.add('btn-active');
         camBtn.textContent = 'Stop Camera';
-        showToast('Live Camera active! Drag to rotate, pinch to scale, two-finger drag to move.');
+        moveBtn.style.display = 'inline-flex';
+        showToast('Camera active! Move Position se floor par rakhein, ya Rotate/Scale karein.');
       } catch (err) {
         showToast('Camera permission denied or HTTPS required.');
       }
