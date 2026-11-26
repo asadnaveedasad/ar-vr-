@@ -1,0 +1,417 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>GLB AR/VR Viewer</title>
+  <script type="module" src="https://ajax.googleapis.com/ajax/libs/model-viewer/3.5.0/model-viewer.min.js"></script>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: rgba(15, 23, 42, 0.85);
+      --border: rgba(255, 255, 255, 0.14);
+      --accent: #38bdf8;
+      --accent-2: #22c55e;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: var(--bg);
+      color: var(--text);
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+
+    /* Live camera background for fallback AR */
+    #camera-feed {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      z-index: 0;
+      display: none;
+    }
+
+    #camera-feed.active {
+      display: block;
+    }
+
+    /* 3D / AR Model Viewer */
+    model-viewer {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 1;
+      background: radial-gradient(circle at center, #1e293b 0%, #0f172a 100%);
+      --poster-color: transparent;
+    }
+
+    model-viewer.camera-active {
+      background: transparent;
+    }
+
+    /* Top bar */
+    .top-bar {
+      position: fixed;
+      top: 12px;
+      left: 12px;
+      right: 12px;
+      z-index: 10;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      pointer-events: none;
+    }
+
+    .badge, .btn {
+      pointer-events: auto;
+      background: var(--panel);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 999px;
+      padding: 8px 14px;
+      font-size: 13px;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      cursor: pointer;
+      text-decoration: none;
+    }
+
+    .btn:active {
+      transform: scale(0.97);
+    }
+
+    .btn-primary {
+      background: var(--accent);
+      color: #082f49;
+      border-color: transparent;
+    }
+
+    .btn-ar {
+      background: var(--accent-2);
+      color: #052e16;
+      border-color: transparent;
+    }
+
+    .btn-active {
+      background: #f59e0b;
+      color: #451a03;
+      border-color: transparent;
+    }
+
+    /* Empty state / Dropzone */
+    #empty-state {
+      position: fixed;
+      inset: 0;
+      z-index: 5;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      text-align: center;
+      background: rgba(15, 23, 42, 0.92);
+    }
+
+    #empty-state.hidden {
+      display: none;
+    }
+
+    .upload-card {
+      max-width: 380px;
+      width: 100%;
+      padding: 28px 22px;
+      border-radius: 20px;
+      background: #1e293b;
+      border: 2px dashed rgba(56, 189, 248, 0.5);
+    }
+
+    .upload-card h1 {
+      margin: 0 0 8px;
+      font-size: 20px;
+    }
+
+    .upload-card p {
+      margin: 0 0 18px;
+      font-size: 14px;
+      color: var(--muted);
+      line-height: 1.45;
+    }
+
+    /* Bottom Controls */
+    .bottom-dock {
+      position: fixed;
+      bottom: 16px;
+      left: 12px;
+      right: 12px;
+      z-index: 10;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      align-items: center;
+      pointer-events: none;
+    }
+
+    .controls-row {
+      pointer-events: auto;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 8px;
+      background: var(--panel);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid var(--border);
+      padding: 10px 12px;
+      border-radius: 18px;
+      max-width: 520px;
+      width: 100%;
+    }
+
+    .slider-row {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .slider-row input[type="range"] {
+      flex: 1;
+      accent-color: var(--accent);
+    }
+
+    #status-toast {
+      position: fixed;
+      top: 60px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 20;
+      background: rgba(15, 23, 42, 0.95);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 8px 14px;
+      border-radius: 10px;
+      font-size: 12px;
+      display: none;
+      max-width: 90%;
+      text-align: center;
+    }
+
+    #file-input {
+      display: none;
+    }
+  </style>
+</head>
+<body>
+  <video id="camera-feed" autoplay playsinline muted></video>
+
+  <model-viewer
+    id="viewer"
+    camera-controls
+    touch-action="none"
+    ar
+    ar-modes="webxr scene-viewer quick-look"
+    ar-scale="auto"
+    ar-placement="floor"
+    shadow-intensity="1"
+    exposure="1"
+    alt="Uploaded 3D GLB Model">
+    <!-- Hide default AR button so our custom dock controls it cleanly -->
+    <button slot="ar-button" style="display: none;"></button>
+  </model-viewer>
+
+  <div class="top-bar">
+    <div class="badge" id="model-name">No model loaded</div>
+    <button class="btn" id="reset-btn" title="Reset camera & scale">Reset</button>
+  </div>
+
+  <div id="status-toast"></div>
+
+  <div id="empty-state">
+    <div class="upload-card">
+      <h1>GLB AR/VR Viewer</h1>
+      <p>
+        Upload any <strong>.glb</strong> or <strong>.gltf</strong> file to preview in 3D, place in your live camera, rotate, move, and scale.
+      </p>
+      <button class="btn btn-primary" id="hero-upload-btn" style="width: 100%; justify-content: center; padding: 12px;">
+        Choose .GLB Model
+      </button>
+    </div>
+  </div>
+
+  <div class="bottom-dock">
+    <div class="controls-row">
+      <div class="slider-row">
+        <span>Scale</span>
+        <input type="range" id="scale-slider" min="0.1" max="3" step="0.05" value="1" />
+        <span id="scale-val">1.0x</span>
+      </div>
+      <button class="btn btn-primary" id="upload-btn">Upload GLB</button>
+      <button class="btn btn-ar" id="ar-btn">Place in AR (WebXR)</button>
+      <button class="btn" id="cam-btn">Live Camera</button>
+      <button class="btn" id="rotate-btn">Auto-Rotate</button>
+    </div>
+  </div>
+
+  <input type="file" id="file-input" accept=".glb,.gltf,model/gltf-binary,model/gltf+json" />
+
+  <script>
+    const viewer = document.getElementById('viewer');
+    const fileInput = document.getElementById('file-input');
+    const emptyState = document.getElementById('empty-state');
+    const modelNameBadge = document.getElementById('model-name');
+    const scaleSlider = document.getElementById('scale-slider');
+    const scaleVal = document.getElementById('scale-val');
+    const camFeed = document.getElementById('camera-feed');
+    const camBtn = document.getElementById('cam-btn');
+    const arBtn = document.getElementById('ar-btn');
+    const rotateBtn = document.getElementById('rotate-btn');
+    const resetBtn = document.getElementById('reset-btn');
+    const statusToast = document.getElementById('status-toast');
+
+    let currentObjectUrl = null;
+    let cameraStream = null;
+
+    function showToast(msg, duration = 3500) {
+      statusToast.textContent = msg;
+      statusToast.style.display = 'block';
+      clearTimeout(showToast._timer);
+      showToast._timer = setTimeout(() => {
+        statusToast.style.display = 'none';
+      }, duration);
+    }
+
+    function loadModelFile(file) {
+      if (!file) return;
+      if (currentObjectUrl) {
+        URL.revokeObjectURL(currentObjectUrl);
+      }
+      currentObjectUrl = URL.createObjectURL(file);
+      viewer.src = currentObjectUrl;
+      modelNameBadge.textContent = file.name;
+      emptyState.classList.add('hidden');
+      scaleSlider.value = '1';
+      scaleVal.textContent = '1.0x';
+      viewer.scale = '1 1 1';
+      showToast('Model loaded! Drag to rotate, pinch to scale, two-finger drag to move.');
+    }
+
+    document.getElementById('hero-upload-btn').addEventListener('click', () => fileInput.click());
+    document.getElementById('upload-btn').addEventListener('click', () => fileInput.click());
+
+    fileInput.addEventListener('change', (e) => {
+      const file = e.target.files[0];
+      loadModelFile(file);
+      fileInput.value = '';
+    });
+
+    // Drag & drop support
+    window.addEventListener('dragover', (e) => e.preventDefault());
+    window.addEventListener('drop', (e) => {
+      e.preventDefault();
+      const file = e.dataTransfer?.files?.[0];
+      if (file) loadModelFile(file);
+    });
+
+    // Scale slider
+    scaleSlider.addEventListener('input', (e) => {
+      const s = parseFloat(e.target.value);
+      scaleVal.textContent = `${s.toFixed(1)}x`;
+      viewer.scale = `${s} ${s} ${s}`;
+    });
+
+    // Auto-rotate toggle
+    rotateBtn.addEventListener('click', () => {
+      const active = viewer.hasAttribute('auto-rotate');
+      if (active) {
+        viewer.removeAttribute('auto-rotate');
+        rotateBtn.classList.remove('btn-active');
+      } else {
+        viewer.setAttribute('auto-rotate', '');
+        rotateBtn.classList.add('btn-active');
+      }
+    });
+
+    // Reset view & scale
+    resetBtn.addEventListener('click', () => {
+      scaleSlider.value = '1';
+      scaleVal.textContent = '1.0x';
+      viewer.scale = '1 1 1';
+      viewer.cameraOrbit = 'auto auto auto';
+      viewer.cameraTarget = 'auto auto auto';
+      viewer.fieldOfView = 'auto';
+      showToast('View and scale reset.');
+    });
+
+    // Native AR (WebXR / Scene Viewer / Quick Look)
+    arBtn.addEventListener('click', async () => {
+      if (!viewer.src) {
+        showToast('Please upload a .glb model first.');
+        return;
+      }
+      if (viewer.canActivateAR) {
+        try {
+          await viewer.activateAR();
+        } catch (err) {
+          showToast('AR failed to start. Try Live Camera mode instead.');
+        }
+      } else {
+        showToast('WebXR AR requires HTTPS on mobile. Use Live Camera mode or host over HTTPS.');
+      }
+    });
+
+    // Live Camera Overlay Fallback (works on any mobile browser over HTTPS or localhost)
+    camBtn.addEventListener('click', async () => {
+      if (cameraStream) {
+        cameraStream.getTracks().forEach((t) => t.stop());
+        cameraStream = null;
+        camFeed.srcObject = null;
+        camFeed.classList.remove('active');
+        viewer.classList.remove('camera-active');
+        camBtn.classList.remove('btn-active');
+        camBtn.textContent = 'Live Camera';
+        return;
+      }
+
+      if (!navigator.mediaDevices?.getUserMedia) {
+        showToast('Camera API unavailable. Open this page over HTTPS or localhost.');
+        return;
+      }
+
+      try {
+        cameraStream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: 'environment' } },
+          audio: false
+        });
+        camFeed.srcObject = cameraStream;
+        camFeed.classList.add('active');
+        viewer.classList.add('camera-active');
+        camBtn.classList.add('btn-active');
+        camBtn.textContent = 'Stop Camera';
+        showToast('Live Camera active! Drag to rotate, pinch to scale, two-finger drag to move.');
+      } catch (err) {
+        showToast('Camera permission denied or HTTPS required.');
+      }
+    });
+  </script>
+</body>
+</html>
