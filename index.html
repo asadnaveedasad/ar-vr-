@@ -5,12 +5,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>GLB AR/VR Viewer</title>
   <script>
-    // Ensure WebGL canvas keeps its drawing buffer for photo/video capture
+    // Ensure WebGL canvas keeps its drawing buffer and keep a direct reference for video recording
     (function () {
       const origGetContext = HTMLCanvasElement.prototype.getContext;
       HTMLCanvasElement.prototype.getContext = function (type, attrs) {
         if (type === 'webgl' || type === 'webgl2') {
           attrs = Object.assign({}, attrs, { preserveDrawingBuffer: true });
+          window.__mvWebGLCanvas = this;
         }
         return origGetContext.call(this, type, attrs);
       };
@@ -667,19 +668,17 @@
     let recStartTime = 0;
 
     function getModelWebGLCanvas() {
-      return viewer.shadowRoot?.querySelector('canvas') || null;
+      if (window.__mvWebGLCanvas && window.__mvWebGLCanvas.width > 0) {
+        return window.__mvWebGLCanvas;
+      }
+      const canvases = viewer.shadowRoot?.querySelectorAll('canvas') || [];
+      for (const c of canvases) {
+        if (c.width > 0 && c.height > 0) return c;
+      }
+      return null;
     }
 
-    function drawCompositeFrame() {
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      const w = Math.floor(window.innerWidth * dpr);
-      const h = Math.floor(window.innerHeight * dpr);
-      if (compositeCanvas.width !== w || compositeCanvas.height !== h) {
-        compositeCanvas.width = w;
-        compositeCanvas.height = h;
-      }
-
-      // 1. Draw background (live camera with object-fit: cover math, or solid bg)
+    function drawCameraBackground(w, h) {
       if (cameraStream && camFeed.readyState >= 2 && camFeed.videoWidth > 0) {
         const vw = camFeed.videoWidth;
         const vh = camFeed.videoHeight;
@@ -699,16 +698,26 @@
         compositeCtx.fillStyle = '#0f172a';
         compositeCtx.fillRect(0, 0, w, h);
       }
+    }
 
-      // 2. Draw 3D model WebGL canvas on top (respecting Move Position offset)
+    function drawCompositeFrame() {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const w = Math.floor(window.innerWidth * dpr);
+      const h = Math.floor(window.innerHeight * dpr);
+      if (compositeCanvas.width !== w || compositeCanvas.height !== h) {
+        compositeCanvas.width = w;
+        compositeCanvas.height = h;
+      }
+
+      drawCameraBackground(w, h);
+
+      // Draw 3D model WebGL canvas on top (respecting Move Position offset)
       const glCanvas = getModelWebGLCanvas();
       if (glCanvas && glCanvas.width > 0 && glCanvas.height > 0) {
         compositeCtx.drawImage(
           glCanvas,
-          offsetX * dpr,
-          offsetY * dpr,
-          w,
-          h
+          0, 0, glCanvas.width, glCanvas.height,
+          offsetX * dpr, offsetY * dpr, w, h
         );
       }
     }
@@ -724,12 +733,37 @@
       setTimeout(() => URL.revokeObjectURL(url), 5000);
     }
 
-    photoBtn.addEventListener('click', () => {
+    photoBtn.addEventListener('click', async () => {
       if (!viewer.src) {
         showToast('Pehle koi .glb model upload karein.');
         return;
       }
-      drawCompositeFrame();
+
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const w = Math.floor(window.innerWidth * dpr);
+      const h = Math.floor(window.innerHeight * dpr);
+      compositeCanvas.width = w;
+      compositeCanvas.height = h;
+      drawCameraBackground(w, h);
+
+      try {
+        const modelBlob = await viewer.toBlob({ mimeType: 'image/png' });
+        const modelUrl = URL.createObjectURL(modelBlob);
+        const img = new Image();
+        await new Promise((resolve, reject) => {
+          img.onload = resolve;
+          img.onerror = reject;
+          img.src = modelUrl;
+        });
+        compositeCtx.drawImage(img, offsetX * dpr, offsetY * dpr, w, h);
+        URL.revokeObjectURL(modelUrl);
+      } catch (_) {
+        const glCanvas = getModelWebGLCanvas();
+        if (glCanvas) {
+          compositeCtx.drawImage(glCanvas, 0, 0, glCanvas.width, glCanvas.height, offsetX * dpr, offsetY * dpr, w, h);
+        }
+      }
+
       flashOverlay.classList.add('flash');
       setTimeout(() => flashOverlay.classList.remove('flash'), 180);
 
