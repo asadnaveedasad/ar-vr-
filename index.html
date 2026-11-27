@@ -366,6 +366,8 @@
     import * as THREE from 'three';
     import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
     import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+    import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
+    import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
     import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
     const canvas = document.getElementById('three-canvas');
@@ -501,7 +503,12 @@
     scene.add(laserGroup);
 
     // Model state
+    const dracoLoader = new DRACOLoader();
+    dracoLoader.setDecoderPath('https://www.gstatic.com/draco/versioned/decoders/1.5.7/');
+
     const loader = new GLTFLoader();
+    loader.setDRACOLoader(dracoLoader);
+    loader.setMeshoptDecoder(MeshoptDecoder);
     let modelRoot = null;
     let modelBaseScale = 1;
     let modelBounds = { minY: -1, maxY: 1, radius: 1 };
@@ -643,15 +650,16 @@
       }
     }
 
-    function loadGLBFile(file) {
+    async function loadGLBFile(file) {
       if (!file) return;
-      const url = URL.createObjectURL(file);
-
-      loader.load(
-        url,
-        (gltf) => {
-          URL.revokeObjectURL(url);
-          clearCurrentModel();
+      showToast('Loading model...', 2000);
+      try {
+        const buffer = await file.arrayBuffer();
+        loader.parse(
+          buffer,
+          '',
+          (gltf) => {
+            clearCurrentModel();
 
           modelRoot = gltf.scene;
 
@@ -728,13 +736,16 @@
           modelNameBadge.textContent = file.name;
           emptyState.classList.add('hidden');
           showToast('Model loaded! Drag to rotate, pinch to zoom, open Sci-Fi FX for effects.');
-        },
-        undefined,
-        () => {
-          URL.revokeObjectURL(url);
-          showToast('GLB load failed. Valid .glb ya .gltf file select karein.');
-        }
-      );
+          },
+          (err) => {
+            console.error(err);
+            showToast('GLB load failed: ' + (err?.message || 'Invalid file'), 5000);
+          }
+        );
+      } catch (err) {
+        console.error(err);
+        showToast('File read failed: ' + (err?.message || 'Unknown error'), 5000);
+      }
     }
 
     // File Upload & Drag-Drop
