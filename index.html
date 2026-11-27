@@ -944,10 +944,20 @@
     let recTimerInterval = null;
     let recStartTime = 0;
 
-    function drawCompositeFrame() {
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      const w = Math.floor(window.innerWidth * dpr);
-      const h = Math.floor(window.innerHeight * dpr);
+    function drawCompositeFrame(forVideo = false) {
+      let dpr = Math.min(window.devicePixelRatio || 1, 2);
+      let w = Math.floor(window.innerWidth * dpr);
+      let h = Math.floor(window.innerHeight * dpr);
+
+      // Keep video resolution <= 960px on longest side so mobile MediaRecorder can record long videos smoothly
+      if (forVideo) {
+        const maxSide = Math.max(window.innerWidth, window.innerHeight);
+        const scale = maxSide > 960 ? 960 / maxSide : 1;
+        w = Math.floor(window.innerWidth * scale);
+        h = Math.floor(window.innerHeight * scale);
+        dpr = scale;
+      }
+
       if (compositeCanvas.width !== w || compositeCanvas.height !== h) {
         compositeCanvas.width = w;
         compositeCanvas.height = h;
@@ -1039,20 +1049,32 @@
       }
 
       renderer.render(scene, camera);
-      drawCompositeFrame();
-      const stream = compositeCanvas.captureStream(30);
+      drawCompositeFrame(true);
+      const stream = compositeCanvas.captureStream(24);
       const mimeType = pickVideoMimeType();
       recordedChunks = [];
 
       try {
-        mediaRecorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+        const options = mimeType
+          ? { mimeType, videoBitsPerSecond: 2500000 }
+          : { videoBitsPerSecond: 2500000 };
+        mediaRecorder = new MediaRecorder(stream, options);
       } catch (_) {
-        showToast('Recording start nahi ho saki.');
-        return;
+        try {
+          mediaRecorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+        } catch (__) {
+          showToast('Recording start nahi ho saki.');
+          return;
+        }
       }
 
       mediaRecorder.ondataavailable = (e) => {
         if (e.data && e.data.size > 0) recordedChunks.push(e.data);
+      };
+
+      mediaRecorder.onerror = () => {
+        stopRecording();
+        showToast('Recording error occurred.');
       };
 
       mediaRecorder.onstop = () => {
@@ -1065,7 +1087,7 @@
         showToast(isMp4 ? 'MP4 video saved!' : 'Video saved (.webm).', 4000);
       };
 
-      mediaRecorder.start(250);
+      mediaRecorder.start(1000);
       recordingActive = true;
       recStartTime = Date.now();
       recTimerEl.textContent = '00:00';
@@ -1112,7 +1134,7 @@
       renderer.render(scene, camera);
 
       if (recordingActive) {
-        drawCompositeFrame();
+        drawCompositeFrame(true);
       }
     }
     animate();
