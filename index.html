@@ -3,31 +3,23 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>GLB AR/VR Viewer</title>
-  <script>
-    // Ensure WebGL canvas keeps its drawing buffer and track real rendering canvases
-    (function () {
-      window.__mvWebGLCanvases = [];
-      const origGetContext = HTMLCanvasElement.prototype.getContext;
-      HTMLCanvasElement.prototype.getContext = function (type, attrs) {
-        if (type === 'webgl' || type === 'webgl2') {
-          attrs = Object.assign({}, attrs, { preserveDrawingBuffer: true });
-          if (!window.__mvWebGLCanvases.includes(this)) {
-            window.__mvWebGLCanvases.push(this);
-          }
-        }
-        return origGetContext.call(this, type, attrs);
-      };
-    })();
+  <title>GLB AR/VR Sci-Fi Viewer</title>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+      }
+    }
   </script>
-  <script type="module" src="https://ajax.googleapis.com/ajax/libs/model-viewer/3.5.0/model-viewer.min.js"></script>
   <style>
     :root {
       --bg: #0f172a;
-      --panel: rgba(15, 23, 42, 0.85);
+      --panel: rgba(15, 23, 42, 0.86);
       --border: rgba(255, 255, 255, 0.14);
       --accent: #38bdf8;
       --accent-2: #22c55e;
+      --sci: #00f0ff;
       --text: #f8fafc;
       --muted: #94a3b8;
     }
@@ -43,12 +35,11 @@
       width: 100%;
       height: 100%;
       overflow: hidden;
-      background: var(--bg);
+      background: radial-gradient(circle at center, #1e293b 0%, #0f172a 100%);
       color: var(--text);
       font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
     }
 
-    /* Live camera background for fallback AR */
     #camera-feed {
       position: fixed;
       inset: 0;
@@ -63,22 +54,16 @@
       display: block;
     }
 
-    /* 3D / AR Model Viewer */
-    model-viewer {
+    #three-canvas {
       position: fixed;
       inset: 0;
       width: 100%;
       height: 100%;
       z-index: 1;
-      background: radial-gradient(circle at center, #1e293b 0%, #0f172a 100%);
-      --poster-color: transparent;
+      display: block;
+      touch-action: none;
     }
 
-    model-viewer.camera-active {
-      background: transparent;
-    }
-
-    /* Top bar */
     .top-bar {
       position: fixed;
       top: 12px;
@@ -92,6 +77,12 @@
       pointer-events: none;
     }
 
+    .top-actions {
+      display: flex;
+      gap: 6px;
+      pointer-events: auto;
+    }
+
     .badge, .btn {
       pointer-events: auto;
       background: var(--panel);
@@ -100,14 +91,14 @@
       border: 1px solid var(--border);
       color: var(--text);
       border-radius: 999px;
-      padding: 8px 14px;
-      font-size: 13px;
+      padding: 7px 12px;
+      font-size: 12px;
       font-weight: 600;
       display: inline-flex;
       align-items: center;
-      gap: 6px;
+      gap: 5px;
       cursor: pointer;
-      text-decoration: none;
+      white-space: nowrap;
     }
 
     .btn:active {
@@ -120,16 +111,17 @@
       border-color: transparent;
     }
 
-    .btn-ar {
-      background: var(--accent-2);
-      color: #052e16;
-      border-color: transparent;
-    }
-
     .btn-active {
       background: #f59e0b;
       color: #451a03;
       border-color: transparent;
+    }
+
+    .btn-sci.active {
+      background: rgba(0, 240, 255, 0.22);
+      border-color: var(--sci);
+      color: #a5f3fc;
+      box-shadow: 0 0 12px rgba(0, 240, 255, 0.35);
     }
 
     .btn-record {
@@ -150,47 +142,10 @@
       50% { opacity: 0.7; }
     }
 
-    #rec-badge {
-      display: none;
-      position: fixed;
-      top: 14px;
-      left: 50%;
-      transform: translateX(-50%);
-      z-index: 25;
-      background: rgba(220, 38, 38, 0.92);
-      color: #fff;
-      padding: 6px 12px;
-      border-radius: 999px;
-      font-size: 12px;
-      font-weight: 700;
-      letter-spacing: 0.5px;
-      align-items: center;
-      gap: 6px;
-    }
-
-    #rec-badge.active {
-      display: inline-flex;
-    }
-
-    #flash-overlay {
-      position: fixed;
-      inset: 0;
-      background: #fff;
-      opacity: 0;
-      pointer-events: none;
-      z-index: 40;
-      transition: opacity 0.18s ease-out;
-    }
-
-    #flash-overlay.flash {
-      opacity: 0.75;
-    }
-
-    /* Empty state / Dropzone */
     #empty-state {
       position: fixed;
       inset: 0;
-      z-index: 5;
+      z-index: 15;
       display: flex;
       flex-direction: column;
       align-items: center;
@@ -225,16 +180,15 @@
       line-height: 1.45;
     }
 
-    /* Bottom Controls */
     .bottom-dock {
       position: fixed;
-      bottom: 16px;
-      left: 12px;
-      right: 12px;
+      bottom: 12px;
+      left: 10px;
+      right: 10px;
       z-index: 10;
       display: flex;
       flex-direction: column;
-      gap: 10px;
+      gap: 8px;
       align-items: center;
       pointer-events: none;
     }
@@ -244,22 +198,30 @@
       display: flex;
       flex-wrap: wrap;
       justify-content: center;
-      gap: 8px;
+      gap: 6px;
       background: var(--panel);
       backdrop-filter: blur(12px);
       -webkit-backdrop-filter: blur(12px);
       border: 1px solid var(--border);
       padding: 10px 12px;
       border-radius: 18px;
-      max-width: 520px;
+      max-width: 560px;
       width: 100%;
+    }
+
+    .fx-panel {
+      display: none;
+    }
+
+    .fx-panel.open {
+      display: flex;
     }
 
     .slider-row {
       width: 100%;
       display: flex;
       align-items: center;
-      gap: 10px;
+      gap: 8px;
       font-size: 12px;
       color: var(--muted);
     }
@@ -269,9 +231,48 @@
       accent-color: var(--accent);
     }
 
+    .slider-row input.sci-range {
+      accent-color: var(--sci);
+    }
+
+    #rec-badge {
+      display: none;
+      position: fixed;
+      top: 52px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 25;
+      background: rgba(220, 38, 38, 0.92);
+      color: #fff;
+      padding: 5px 12px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+      align-items: center;
+      gap: 6px;
+    }
+
+    #rec-badge.active {
+      display: inline-flex;
+    }
+
+    #flash-overlay {
+      position: fixed;
+      inset: 0;
+      background: #fff;
+      opacity: 0;
+      pointer-events: none;
+      z-index: 40;
+      transition: opacity 0.18s ease-out;
+    }
+
+    #flash-overlay.flash {
+      opacity: 0.75;
+    }
+
     #status-toast {
       position: fixed;
-      top: 60px;
+      top: 54px;
       left: 50%;
       transform: translateX(-50%);
       z-index: 20;
@@ -289,126 +290,18 @@
     #file-input {
       display: none;
     }
-
-    /* AR Floor Placement Guide (WebXR DOM Overlay) */
-    .ar-guide {
-      display: none;
-      position: fixed;
-      inset: 0;
-      pointer-events: none;
-      z-index: 30;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      gap: 14px;
-    }
-
-    model-viewer[ar-status="session-started"] .ar-guide {
-      display: flex;
-    }
-
-    .ar-reticle-box {
-      width: 150px;
-      height: 90px;
-      border: 3px dashed #38bdf8;
-      border-radius: 16px;
-      background: rgba(56, 189, 248, 0.12);
-      box-shadow: 0 0 24px rgba(56, 189, 248, 0.35);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      transform: perspective(300px) rotateX(45deg);
-      animation: pulseBox 1.4s ease-in-out infinite;
-    }
-
-    .ar-arrow {
-      font-size: 28px;
-      color: #38bdf8;
-      text-shadow: 0 2px 10px rgba(0, 0, 0, 0.7);
-      animation: bounceArrow 1s ease-in-out infinite;
-    }
-
-    .ar-pill {
-      background: rgba(15, 23, 42, 0.88);
-      border: 1px solid rgba(56, 189, 248, 0.5);
-      color: #f8fafc;
-      padding: 10px 16px;
-      border-radius: 999px;
-      font-size: 13px;
-      font-weight: 600;
-      text-align: center;
-      max-width: 85%;
-    }
-
-    .ar-placed-bar {
-      display: none;
-      position: fixed;
-      bottom: 24px;
-      left: 50%;
-      transform: translateX(-50%);
-      z-index: 30;
-      pointer-events: none;
-      background: rgba(15, 23, 42, 0.88);
-      border: 1px solid rgba(34, 197, 94, 0.6);
-      color: #dcfce7;
-      padding: 9px 16px;
-      border-radius: 999px;
-      font-size: 12px;
-      font-weight: 600;
-      white-space: nowrap;
-    }
-
-    model-viewer[ar-status="object-placed"] .ar-placed-bar {
-      display: block;
-    }
-
-    @keyframes pulseBox {
-      0%, 100% { transform: perspective(300px) rotateX(45deg) scale(1); opacity: 0.9; }
-      50% { transform: perspective(300px) rotateX(45deg) scale(1.06); opacity: 1; }
-    }
-
-    @keyframes bounceArrow {
-      0%, 100% { transform: translateY(0); }
-      50% { transform: translateY(6px); }
-    }
   </style>
 </head>
 <body>
   <video id="camera-feed" autoplay playsinline muted></video>
-
-  <model-viewer
-    id="viewer"
-    camera-controls
-    touch-action="none"
-    min-camera-orbit="auto auto 105%"
-    min-field-of-view="15deg"
-    max-field-of-view="90deg"
-    ar
-    ar-modes="webxr scene-viewer quick-look"
-    ar-scale="auto"
-    ar-placement="floor"
-    xr-environment
-    shadow-intensity="1"
-    exposure="1"
-    alt="Uploaded 3D GLB Model">
-    <!-- Hide default AR button so our custom dock controls it cleanly -->
-    <button slot="ar-button" style="display: none;"></button>
-
-    <!-- Visual dotted target box + arrow shown during floor scan -->
-    <div class="ar-guide">
-      <div class="ar-pill">Floor scan karein, phir model rakhne ke liye Tap karein</div>
-      <div class="ar-arrow">↓</div>
-      <div class="ar-reticle-box"></div>
-    </div>
-
-    <div class="ar-placed-bar">
-      Fixed! Drag: Move • 2 Fingers: Rotate &amp; Scale
-    </div>
-  </model-viewer>
+  <canvas id="three-canvas"></canvas>
 
   <div class="top-bar">
     <div class="badge" id="model-name">No model loaded</div>
-    <button class="btn" id="reset-btn" title="Reset camera & scale">Reset</button>
+    <div class="top-actions">
+      <button class="btn btn-sci" id="fx-toggle-btn">Sci-Fi FX</button>
+      <button class="btn" id="reset-btn">Reset</button>
+    </div>
   </div>
 
   <div id="rec-badge">● REC <span id="rec-timer">00:00</span></div>
@@ -417,9 +310,9 @@
 
   <div id="empty-state">
     <div class="upload-card">
-      <h1>GLB AR/VR Viewer</h1>
+      <h1>GLB AR/VR Sci-Fi Viewer</h1>
       <p>
-        Upload any <strong>.glb</strong> or <strong>.gltf</strong> file to preview in 3D, place in your live camera, rotate, move, and scale.
+        Upload any <strong>.glb</strong> or <strong>.gltf</strong> model to view over live camera, record MP4/photo, and apply Sci-Fi Laser Cut, Edge Glow, Blink, Wireframe &amp; Hologram effects.
       </p>
       <button class="btn btn-primary" id="hero-upload-btn" style="width: 100%; justify-content: center; padding: 12px;">
         Choose .GLB Model
@@ -428,6 +321,20 @@
   </div>
 
   <div class="bottom-dock">
+    <!-- Sci-Fi FX Drawer -->
+    <div class="controls-row fx-panel" id="fx-panel">
+      <div class="slider-row">
+        <span style="color: #67e8f9; font-weight: 600;">Laser Reveal</span>
+        <input type="range" class="sci-range" id="laser-slider" min="0" max="100" step="1" value="100" />
+        <span id="laser-val">100%</span>
+      </div>
+      <button class="btn btn-sci" id="edge-btn">Edge Glow</button>
+      <button class="btn btn-sci" id="blink-btn">Blink</button>
+      <button class="btn btn-sci" id="wire-btn">Wireframe</button>
+      <button class="btn btn-sci" id="holo-btn">Hologram</button>
+    </div>
+
+    <!-- Main Controls -->
     <div class="controls-row">
       <div class="slider-row">
         <span>Scale</span>
@@ -435,40 +342,49 @@
         <span id="scale-val">1.0x</span>
       </div>
       <button class="btn btn-primary" id="upload-btn">Upload GLB</button>
-      <button class="btn btn-ar" id="ar-btn">Place on Floor (AR)</button>
-      <button class="btn" id="cam-btn">Camera Overlay</button>
-      <button class="btn" id="move-btn" style="display: none;">Move Position</button>
+      <button class="btn" id="cam-btn">Live Camera</button>
+      <button class="btn" id="move-btn" style="display: none;">Move</button>
       <button class="btn" id="rotate-btn">Auto-Rotate</button>
-      <button class="btn" id="photo-btn">Take Photo</button>
-      <button class="btn btn-record" id="record-btn">Record Video</button>
+      <button class="btn" id="photo-btn">Photo</button>
+      <button class="btn btn-record" id="record-btn">Record MP4</button>
     </div>
   </div>
 
   <input type="file" id="file-input" accept=".glb,.gltf,model/gltf-binary,model/gltf+json" />
 
-  <script>
-    const viewer = document.getElementById('viewer');
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+    const canvas = document.getElementById('three-canvas');
     const fileInput = document.getElementById('file-input');
     const emptyState = document.getElementById('empty-state');
     const modelNameBadge = document.getElementById('model-name');
-    const scaleSlider = document.getElementById('scale-slider');
-    const scaleVal = document.getElementById('scale-val');
     const camFeed = document.getElementById('camera-feed');
-    const camBtn = document.getElementById('cam-btn');
-    const moveBtn = document.getElementById('move-btn');
-    const arBtn = document.getElementById('ar-btn');
-    const rotateBtn = document.getElementById('rotate-btn');
-    const resetBtn = document.getElementById('reset-btn');
     const statusToast = document.getElementById('status-toast');
 
-    let currentObjectUrl = null;
-    let cameraStream = null;
-    let moveMode = false;
-    let offsetX = 0;
-    let offsetY = 0;
-    let dragStartX = 0;
-    let dragStartY = 0;
-    let isDragging = false;
+    const scaleSlider = document.getElementById('scale-slider');
+    const scaleVal = document.getElementById('scale-val');
+    const laserSlider = document.getElementById('laser-slider');
+    const laserVal = document.getElementById('laser-val');
+
+    const fxToggleBtn = document.getElementById('fx-toggle-btn');
+    const fxPanel = document.getElementById('fx-panel');
+    const edgeBtn = document.getElementById('edge-btn');
+    const blinkBtn = document.getElementById('blink-btn');
+    const wireBtn = document.getElementById('wire-btn');
+    const holoBtn = document.getElementById('holo-btn');
+
+    const camBtn = document.getElementById('cam-btn');
+    const moveBtn = document.getElementById('move-btn');
+    const rotateBtn = document.getElementById('rotate-btn');
+    const resetBtn = document.getElementById('reset-btn');
+    const photoBtn = document.getElementById('photo-btn');
+    const recordBtn = document.getElementById('record-btn');
+    const recBadge = document.getElementById('rec-badge');
+    const recTimerEl = document.getElementById('rec-timer');
+    const flashOverlay = document.getElementById('flash-overlay');
 
     function showToast(msg, duration = 3500) {
       statusToast.textContent = msg;
@@ -479,167 +395,404 @@
       }, duration);
     }
 
-    function loadModelFile(file) {
-      if (!file) return;
-      if (currentObjectUrl) {
-        URL.revokeObjectURL(currentObjectUrl);
-      }
-      currentObjectUrl = URL.createObjectURL(file);
-      viewer.src = currentObjectUrl;
-      modelNameBadge.textContent = file.name;
-      emptyState.classList.add('hidden');
-      scaleSlider.value = '1';
-      scaleVal.textContent = '1.0x';
-      viewer.scale = '1 1 1';
-      showToast('Model loaded! Drag to rotate, pinch to scale, two-finger drag to move.');
-    }
+    // --- Three.js Scene Setup ---
+    const renderer = new THREE.WebGLRenderer({
+      canvas,
+      antialias: true,
+      alpha: true,
+      preserveDrawingBuffer: true
+    });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.localClippingEnabled = true;
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
 
-    document.getElementById('hero-upload-btn').addEventListener('click', () => fileInput.click());
-    document.getElementById('upload-btn').addEventListener('click', () => fileInput.click());
+    const scene = new THREE.Scene();
 
-    fileInput.addEventListener('change', (e) => {
-      const file = e.target.files[0];
-      loadModelFile(file);
-      fileInput.value = '';
+    const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.01, 500);
+    camera.position.set(0, 1.2, 3.2);
+
+    const controls = new OrbitControls(camera, canvas);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.08;
+    controls.minDistance = 0.35;
+    controls.maxDistance = 20;
+
+    // Lighting
+    const hemiLight = new THREE.HemisphereLight(0xffffff, 0x334155, 1.6);
+    scene.add(hemiLight);
+
+    const dirLight = new THREE.DirectionalLight(0xffffff, 2.0);
+    dirLight.position.set(3, 6, 4);
+    scene.add(dirLight);
+
+    const fillLight = new THREE.DirectionalLight(0x93c5fd, 0.8);
+    fillLight.position.set(-4, 2, -3);
+    scene.add(fillLight);
+
+    // Clipping plane for Laser Cut Reveal
+    const clipPlane = new THREE.Plane(new THREE.Vector3(0, -1, 0), 100);
+
+    // Sci-Fi Laser Scan Ring
+    const laserGroup = new THREE.Group();
+    const laserRingGeo = new THREE.RingGeometry(0.95, 1.05, 64);
+    laserRingGeo.rotateX(-Math.PI / 2);
+    const laserRingMat = new THREE.MeshBasicMaterial({
+      color: 0x00f0ff,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.95,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    });
+    const laserRing = new THREE.Mesh(laserRingGeo, laserRingMat);
+
+    const laserDiscGeo = new THREE.CircleGeometry(1.0, 64);
+    laserDiscGeo.rotateX(-Math.PI / 2);
+    const laserDiscMat = new THREE.MeshBasicMaterial({
+      color: 0x00f0ff,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.16,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    });
+    const laserDisc = new THREE.Mesh(laserDiscGeo, laserDiscMat);
+    laserGroup.add(laserRing, laserDisc);
+    laserGroup.visible = false;
+    scene.add(laserGroup);
+
+    // Model state
+    const loader = new GLTFLoader();
+    let modelRoot = null;
+    let modelBaseScale = 1;
+    let modelBounds = { minY: -1, maxY: 1, radius: 1 };
+    let meshEntries = []; // { mesh, origMat, holoMat, edgeLine }
+
+    // FX state
+    let fxEdgeGlow = false;
+    let fxBlink = false;
+    let fxWireframe = false;
+    let fxHologram = false;
+    let laserPercent = 100;
+    let currentScaleMultiplier = 1;
+
+    // Move Position offset
+    let cameraStream = null;
+    let moveMode = false;
+    let offsetX = 0;
+    let offsetY = 0;
+    let dragStartX = 0;
+    let dragStartY = 0;
+    let isDragging = false;
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
     });
 
-    // Drag & drop support
+    function clearCurrentModel() {
+      if (!modelRoot) return;
+      scene.remove(modelRoot);
+      meshEntries.forEach(({ origMat, holoMat, edgeLine }) => {
+        holoMat.dispose();
+        edgeLine.geometry.dispose();
+        edgeLine.material.dispose();
+        if (Array.isArray(origMat)) origMat.forEach((m) => m.dispose());
+        else origMat.dispose();
+      });
+      meshEntries = [];
+      modelRoot = null;
+    }
+
+    function applyFXState() {
+      meshEntries.forEach(({ mesh, origMat, holoMat, edgeLine }) => {
+        const activeMat = fxHologram ? holoMat : origMat;
+        mesh.material = activeMat;
+
+        const mats = Array.isArray(activeMat) ? activeMat : [activeMat];
+        mats.forEach((m) => {
+          m.wireframe = fxWireframe;
+          m.clippingPlanes = [clipPlane];
+          m.clipShadows = true;
+          m.needsUpdate = true;
+        });
+
+        edgeLine.visible = fxEdgeGlow || fxHologram;
+      });
+    }
+
+    function updateLaserCut() {
+      if (!modelRoot) return;
+      const minY = modelBounds.minY;
+      const maxY = modelBounds.maxY;
+      const pad = (maxY - minY) * 0.04;
+
+      if (laserPercent <= 0) {
+        clipPlane.constant = minY - pad;
+        laserGroup.visible = false;
+      } else if (laserPercent >= 100) {
+        clipPlane.constant = maxY + pad + 10;
+        laserGroup.visible = false;
+      } else {
+        const cutY = minY + ((maxY - minY) * (laserPercent / 100));
+        clipPlane.constant = cutY;
+        laserGroup.visible = true;
+        laserGroup.position.set(0, cutY, 0);
+        const r = Math.max(modelBounds.radius * 1.15, 0.5);
+        laserGroup.scale.set(r, 1, r);
+      }
+    }
+
+    function loadGLBFile(file) {
+      if (!file) return;
+      const url = URL.createObjectURL(file);
+
+      loader.load(
+        url,
+        (gltf) => {
+          URL.revokeObjectURL(url);
+          clearCurrentModel();
+
+          modelRoot = gltf.scene;
+
+          // Center and normalize size
+          const box = new THREE.Box3().setFromObject(modelRoot);
+          const size = new THREE.Vector3();
+          const center = new THREE.Vector3();
+          box.getSize(size);
+          box.getCenter(center);
+
+          const maxDim = Math.max(size.x, size.y, size.z) || 1;
+          modelBaseScale = 1.6 / maxDim;
+          modelRoot.scale.setScalar(modelBaseScale);
+
+          modelRoot.position.set(
+            -center.x * modelBaseScale,
+            -center.y * modelBaseScale,
+            -center.z * modelBaseScale
+          );
+
+          const wrapper = new THREE.Group();
+          wrapper.add(modelRoot);
+          modelRoot = wrapper;
+          scene.add(modelRoot);
+
+          // Compute normalized world bounds
+          const normBox = new THREE.Box3().setFromObject(modelRoot);
+          const sphere = new THREE.Sphere();
+          normBox.getBoundingSphere(sphere);
+          modelBounds = {
+            minY: normBox.min.y,
+            maxY: normBox.max.y,
+            radius: sphere.radius
+          };
+
+          // Prepare materials, hologram material, and glowing edges
+          modelRoot.traverse((child) => {
+            if (!child.isMesh) return;
+            const origMat = child.material;
+            const mats = Array.isArray(origMat) ? origMat : [origMat];
+            mats.forEach((m) => {
+              m.side = THREE.DoubleSide;
+              m.clippingPlanes = [clipPlane];
+            });
+
+            const holoMat = new THREE.MeshBasicMaterial({
+              color: 0x00f0ff,
+              transparent: true,
+              opacity: 0.35,
+              blending: THREE.AdditiveBlending,
+              depthWrite: false,
+              side: THREE.DoubleSide,
+              clippingPlanes: [clipPlane]
+            });
+
+            const edgesGeo = new THREE.EdgesGeometry(child.geometry, 24);
+            const edgesMat = new THREE.LineBasicMaterial({
+              color: 0x00f0ff,
+              transparent: true,
+              opacity: 0.95,
+              blending: THREE.AdditiveBlending,
+              clippingPlanes: [clipPlane]
+            });
+            const edgeLine = new THREE.LineSegments(edgesGeo, edgesMat);
+            edgeLine.visible = false;
+            child.add(edgeLine);
+
+            meshEntries.push({ mesh: child, origMat, holoMat, edgeLine });
+          });
+
+          // Reset view & sliders
+          currentScaleMultiplier = 1;
+          scaleSlider.value = '1';
+          scaleVal.textContent = '1.0x';
+          laserPercent = 100;
+          laserSlider.value = '100';
+          laserVal.textContent = '100%';
+          controls.target.set(0, 0, 0);
+          camera.position.set(0, 0.8, 3.0);
+          controls.minDistance = Math.max(modelBounds.radius * 1.15, 0.4);
+          controls.update();
+
+          applyFXState();
+          updateLaserCut();
+
+          modelNameBadge.textContent = file.name;
+          emptyState.classList.add('hidden');
+          showToast('Model loaded! Drag to rotate, pinch to zoom, open Sci-Fi FX for effects.');
+        },
+        undefined,
+        () => {
+          URL.revokeObjectURL(url);
+          showToast('GLB load failed. Valid .glb ya .gltf file select karein.');
+        }
+      );
+    }
+
+    // File Upload & Drag-Drop
+    document.getElementById('hero-upload-btn').addEventListener('click', () => fileInput.click());
+    document.getElementById('upload-btn').addEventListener('click', () => fileInput.click());
+    fileInput.addEventListener('change', (e) => {
+      if (e.target.files[0]) loadGLBFile(e.target.files[0]);
+      fileInput.value = '';
+    });
     window.addEventListener('dragover', (e) => e.preventDefault());
     window.addEventListener('drop', (e) => {
       e.preventDefault();
-      const file = e.dataTransfer?.files?.[0];
-      if (file) loadModelFile(file);
+      if (e.dataTransfer?.files?.[0]) loadGLBFile(e.dataTransfer.files[0]);
     });
 
-    // Scale slider
+    // Scale Slider (recomputes bounds for laser cut & minDistance so edges never clip)
     scaleSlider.addEventListener('input', (e) => {
-      const s = parseFloat(e.target.value);
-      scaleVal.textContent = `${s.toFixed(1)}x`;
-      viewer.scale = `${s} ${s} ${s}`;
-      if (typeof viewer.updateFraming === 'function') {
-        viewer.updateFraming();
+      currentScaleMultiplier = parseFloat(e.target.value);
+      scaleVal.textContent = `${currentScaleMultiplier.toFixed(1)}x`;
+      if (!modelRoot) return;
+      modelRoot.scale.setScalar(currentScaleMultiplier);
+      const box = new THREE.Box3().setFromObject(modelRoot);
+      const sphere = new THREE.Sphere();
+      box.getBoundingSphere(sphere);
+      modelBounds = { minY: box.min.y, maxY: box.max.y, radius: sphere.radius };
+      controls.minDistance = Math.max(modelBounds.radius * 1.15, 0.4);
+      updateLaserCut();
+    });
+
+    // Sci-Fi FX Controls
+    fxToggleBtn.addEventListener('click', () => {
+      fxPanel.classList.toggle('open');
+      fxToggleBtn.classList.toggle('active', fxPanel.classList.contains('open'));
+    });
+
+    laserSlider.addEventListener('input', (e) => {
+      laserPercent = parseInt(e.target.value, 10);
+      laserVal.textContent = `${laserPercent}%`;
+      updateLaserCut();
+    });
+
+    edgeBtn.addEventListener('click', () => {
+      fxEdgeGlow = !fxEdgeGlow;
+      edgeBtn.classList.toggle('active', fxEdgeGlow);
+      applyFXState();
+    });
+
+    blinkBtn.addEventListener('click', () => {
+      fxBlink = !fxBlink;
+      blinkBtn.classList.toggle('active', fxBlink);
+      if (!fxBlink) {
+        meshEntries.forEach(({ origMat, holoMat, edgeLine }) => {
+          const mats = Array.isArray(origMat) ? origMat : [origMat];
+          mats.forEach((m) => { if ('opacity' in m) m.opacity = 1; });
+          holoMat.opacity = 0.35;
+          edgeLine.material.opacity = 0.95;
+        });
       }
     });
 
-    // Auto-rotate toggle
+    wireBtn.addEventListener('click', () => {
+      fxWireframe = !fxWireframe;
+      wireBtn.classList.toggle('active', fxWireframe);
+      applyFXState();
+    });
+
+    holoBtn.addEventListener('click', () => {
+      fxHologram = !fxHologram;
+      holoBtn.classList.toggle('active', fxHologram);
+      applyFXState();
+    });
+
+    // Auto-Rotate
     rotateBtn.addEventListener('click', () => {
-      const active = viewer.hasAttribute('auto-rotate');
-      if (active) {
-        viewer.removeAttribute('auto-rotate');
-        rotateBtn.classList.remove('btn-active');
-      } else {
-        viewer.setAttribute('auto-rotate', '');
-        rotateBtn.classList.add('btn-active');
-      }
+      controls.autoRotate = !controls.autoRotate;
+      controls.autoRotateSpeed = 2.5;
+      rotateBtn.classList.toggle('btn-active', controls.autoRotate);
     });
 
-    // Reset view & scale
+    // Reset
     resetBtn.addEventListener('click', () => {
-      scaleSlider.value = '1';
-      scaleVal.textContent = '1.0x';
-      viewer.scale = '1 1 1';
       offsetX = 0;
       offsetY = 0;
-      viewer.style.transform = 'translate(0px, 0px)';
-      viewer.cameraOrbit = 'auto auto auto';
-      viewer.cameraTarget = 'auto auto auto';
-      viewer.fieldOfView = 'auto';
-      showToast('View and scale reset.');
+      canvas.style.transform = 'translate(0px, 0px)';
+      currentScaleMultiplier = 1;
+      scaleSlider.value = '1';
+      scaleVal.textContent = '1.0x';
+      if (modelRoot) {
+        modelRoot.scale.setScalar(1);
+        const box = new THREE.Box3().setFromObject(modelRoot);
+        const sphere = new THREE.Sphere();
+        box.getBoundingSphere(sphere);
+        modelBounds = { minY: box.min.y, maxY: box.max.y, radius: sphere.radius };
+        controls.minDistance = Math.max(modelBounds.radius * 1.15, 0.4);
+      }
+      laserPercent = 100;
+      laserSlider.value = '100';
+      laserVal.textContent = '100%';
+      updateLaserCut();
+      controls.target.set(0, 0, 0);
+      camera.position.set(0, 0.8, 3.0);
+      controls.update();
+      showToast('Reset complete.');
     });
 
-    // Move Position mode for Camera Overlay
+    // Move Position Mode
     moveBtn.addEventListener('click', () => {
       moveMode = !moveMode;
-      if (moveMode) {
-        moveBtn.classList.add('btn-active');
-        moveBtn.textContent = 'Done Moving';
-        viewer.removeAttribute('camera-controls');
-        showToast('Ab 1 ungli se model ko drag kar ke floor par rakhein.');
-      } else {
-        moveBtn.classList.remove('btn-active');
-        moveBtn.textContent = 'Move Position';
-        viewer.setAttribute('camera-controls', '');
-        showToast('Rotate & Zoom mode active.');
-      }
+      controls.enabled = !moveMode;
+      moveBtn.classList.toggle('btn-active', moveMode);
+      moveBtn.textContent = moveMode ? 'Done' : 'Move';
+      showToast(moveMode ? '1 ungli se model ko screen par move karein.' : 'Rotate & Zoom active.');
     });
 
-    viewer.addEventListener('pointerdown', (e) => {
+    canvas.addEventListener('pointerdown', (e) => {
       if (!moveMode) return;
       isDragging = true;
       dragStartX = e.clientX - offsetX;
       dragStartY = e.clientY - offsetY;
     });
-
     window.addEventListener('pointermove', (e) => {
       if (!moveMode || !isDragging) return;
       offsetX = e.clientX - dragStartX;
       offsetY = e.clientY - dragStartY;
-      viewer.style.transform = `translate(${offsetX}px, ${offsetY}px)`;
+      canvas.style.transform = `translate(${offsetX}px, ${offsetY}px)`;
     });
+    window.addEventListener('pointerup', () => { isDragging = false; });
 
-    window.addEventListener('pointerup', () => {
-      isDragging = false;
-    });
-
-    // Native AR (WebXR) - locks model onto floor
-    viewer.addEventListener('ar-status', (event) => {
-      if (event.detail.status === 'session-started') {
-        showToast('Floor scan karein aur tap kar ke model fix karein.', 5000);
-      } else if (event.detail.status === 'failed') {
-        showToast('AR start nahi ho saka. Phone WebXR/ARCore support nahi karta.', 5000);
-      }
-    });
-
-    arBtn.addEventListener('click', async () => {
-      if (!viewer.src) {
-        showToast('Please upload a .glb model first.');
-        return;
-      }
-
-      let webxrSupported = false;
-      if (navigator.xr && navigator.xr.isSessionSupported) {
-        try {
-          webxrSupported = await navigator.xr.isSessionSupported('immersive-ar');
-        } catch (_) {
-          webxrSupported = false;
-        }
-      }
-
-      if (!webxrSupported) {
-        showToast('Is phone mein WebXR Floor AR (ARCore) supported nahi hai. Camera Overlay use karein.', 5000);
-        if (!cameraStream) {
-          camBtn.click();
-        }
-        return;
-      }
-
-      try {
-        if (cameraStream) {
-          camBtn.click();
-        }
-        await viewer.activateAR();
-      } catch (err) {
-        showToast('AR start nahi ho saka: ' + (err?.message || 'Unknown error'), 5000);
-      }
-    });
-
-    // Live Camera Overlay Fallback (works on any mobile browser over HTTPS)
+    // Live Camera
     camBtn.addEventListener('click', async () => {
       if (cameraStream) {
         cameraStream.getTracks().forEach((t) => t.stop());
         cameraStream = null;
         camFeed.srcObject = null;
         camFeed.classList.remove('active');
-        viewer.classList.remove('camera-active');
         camBtn.classList.remove('btn-active');
-        camBtn.textContent = 'Camera Overlay';
+        camBtn.textContent = 'Live Camera';
         moveBtn.style.display = 'none';
         if (moveMode) moveBtn.click();
         return;
       }
 
       if (!navigator.mediaDevices?.getUserMedia) {
-        showToast('Camera API unavailable. Open this page over HTTPS.');
+        showToast('Camera API unavailable. HTTPS par open karein.');
         return;
       }
 
@@ -650,66 +803,39 @@
         });
         camFeed.srcObject = cameraStream;
         camFeed.classList.add('active');
-        viewer.classList.add('camera-active');
         camBtn.classList.add('btn-active');
         camBtn.textContent = 'Stop Camera';
         moveBtn.style.display = 'inline-flex';
-        showToast('Camera active! Move Position se floor par rakhein, ya Rotate/Scale karein.');
-      } catch (err) {
+        showToast('Camera active! Move se position set karein, ya Photo/Video record karein.');
+      } catch (_) {
         showToast('Camera permission denied or HTTPS required.');
       }
     });
 
-    // --- Photo & Video Recording (Camera + 3D Model Composite) ---
-    const photoBtn = document.getElementById('photo-btn');
-    const recordBtn = document.getElementById('record-btn');
-    const recBadge = document.getElementById('rec-badge');
-    const recTimerEl = document.getElementById('rec-timer');
-    const flashOverlay = document.getElementById('flash-overlay');
-
+    // --- Photo & MP4 Video Recording ---
     const compositeCanvas = document.createElement('canvas');
     const compositeCtx = compositeCanvas.getContext('2d');
     let mediaRecorder = null;
     let recordedChunks = [];
     let recordingActive = false;
-    let recRafId = null;
     let recTimerInterval = null;
     let recStartTime = 0;
 
-    function getModelWebGLCanvas() {
-      const shadowCanvases = Array.from(viewer.shadowRoot?.querySelectorAll('canvas') || []);
-      const visibleShadow = shadowCanvases.find((c) => c.classList.contains('show') && c.width > 0 && c.height > 0);
-      if (visibleShadow) return visibleShadow;
-
-      let best = null;
-      let bestArea = 0;
-      for (const c of shadowCanvases) {
-        const area = c.width * c.height;
-        if (area > bestArea) {
-          bestArea = area;
-          best = c;
-        }
+    function drawCompositeFrame() {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const w = Math.floor(window.innerWidth * dpr);
+      const h = Math.floor(window.innerHeight * dpr);
+      if (compositeCanvas.width !== w || compositeCanvas.height !== h) {
+        compositeCanvas.width = w;
+        compositeCanvas.height = h;
       }
-      if (best) return best;
 
-      for (const c of window.__mvWebGLCanvases || []) {
-        const area = c.width * c.height;
-        if (area > bestArea) {
-          bestArea = area;
-          best = c;
-        }
-      }
-      return best;
-    }
-
-    function drawCameraBackground(w, h) {
       if (cameraStream && camFeed.readyState >= 2 && camFeed.videoWidth > 0) {
         const vw = camFeed.videoWidth;
         const vh = camFeed.videoHeight;
         const canvasRatio = w / h;
         const videoRatio = vw / vh;
         let sx = 0, sy = 0, sw = vw, sh = vh;
-
         if (videoRatio > canvasRatio) {
           sw = vh * canvasRatio;
           sx = (vw - sw) / 2;
@@ -722,28 +848,8 @@
         compositeCtx.fillStyle = '#0f172a';
         compositeCtx.fillRect(0, 0, w, h);
       }
-    }
 
-    function drawCompositeFrame() {
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      const w = Math.floor(window.innerWidth * dpr);
-      const h = Math.floor(window.innerHeight * dpr);
-      if (compositeCanvas.width !== w || compositeCanvas.height !== h) {
-        compositeCanvas.width = w;
-        compositeCanvas.height = h;
-      }
-
-      drawCameraBackground(w, h);
-
-      // Draw 3D model WebGL canvas on top (respecting Move Position offset)
-      const glCanvas = getModelWebGLCanvas();
-      if (glCanvas && glCanvas.width > 0 && glCanvas.height > 0) {
-        compositeCtx.drawImage(
-          glCanvas,
-          0, 0, glCanvas.width, glCanvas.height,
-          offsetX * dpr, offsetY * dpr, w, h
-        );
-      }
+      compositeCtx.drawImage(canvas, 0, 0, canvas.width, canvas.height, offsetX * dpr, offsetY * dpr, w, h);
     }
 
     function triggerDownload(blob, filename) {
@@ -757,48 +863,18 @@
       setTimeout(() => URL.revokeObjectURL(url), 5000);
     }
 
-    photoBtn.addEventListener('click', async () => {
-      if (!viewer.src) {
+    photoBtn.addEventListener('click', () => {
+      if (!modelRoot) {
         showToast('Pehle koi .glb model upload karein.');
         return;
       }
-
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      const w = Math.floor(window.innerWidth * dpr);
-      const h = Math.floor(window.innerHeight * dpr);
-      compositeCanvas.width = w;
-      compositeCanvas.height = h;
-      drawCameraBackground(w, h);
-
-      try {
-        if (typeof viewer.jumpCameraToGoal === 'function') {
-          viewer.jumpCameraToGoal();
-        }
-        const modelBlob = await viewer.toBlob({ mimeType: 'image/png', idealAspect: false });
-        const modelUrl = URL.createObjectURL(modelBlob);
-        const img = new Image();
-        await new Promise((resolve, reject) => {
-          img.onload = resolve;
-          img.onerror = reject;
-          img.src = modelUrl;
-        });
-        compositeCtx.drawImage(img, offsetX * dpr, offsetY * dpr, w, h);
-        URL.revokeObjectURL(modelUrl);
-      } catch (_) {
-        const glCanvas = getModelWebGLCanvas();
-        if (glCanvas) {
-          compositeCtx.drawImage(glCanvas, 0, 0, glCanvas.width, glCanvas.height, offsetX * dpr, offsetY * dpr, w, h);
-        }
-      }
-
+      renderer.render(scene, camera);
+      drawCompositeFrame();
       flashOverlay.classList.add('flash');
       setTimeout(() => flashOverlay.classList.remove('flash'), 180);
 
       compositeCanvas.toBlob((blob) => {
-        if (!blob) {
-          showToast('Photo capture failed.');
-          return;
-        }
+        if (!blob) return showToast('Photo capture failed.');
         const ts = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
         triggerDownload(blob, `ar-photo-${ts}.png`);
         showToast('Photo saved!');
@@ -806,69 +882,54 @@
     });
 
     function pickVideoMimeType() {
-      const candidates = [
+      const types = [
         'video/mp4;codecs=avc1.42E01E',
         'video/mp4',
         'video/webm;codecs=vp9',
         'video/webm;codecs=vp8',
         'video/webm'
       ];
-      for (const type of candidates) {
-        if (window.MediaRecorder && MediaRecorder.isTypeSupported(type)) {
-          return type;
-        }
-      }
-      return '';
+      return types.find((t) => window.MediaRecorder && MediaRecorder.isTypeSupported(t)) || '';
     }
 
     function stopRecording() {
       recordingActive = false;
-      if (recRafId) cancelAnimationFrame(recRafId);
       if (recTimerInterval) clearInterval(recTimerInterval);
-      recRafId = null;
       recTimerInterval = null;
       recBadge.classList.remove('active');
       recordBtn.classList.remove('btn-recording');
-      recordBtn.textContent = 'Record Video';
+      recordBtn.textContent = 'Record MP4';
       if (mediaRecorder && mediaRecorder.state !== 'inactive') {
         mediaRecorder.stop();
       }
     }
 
     recordBtn.addEventListener('click', () => {
-      if (!viewer.src) {
+      if (!modelRoot) {
         showToast('Pehle koi .glb model upload karein.');
         return;
       }
-
-      if (recordingActive) {
-        stopRecording();
-        return;
-      }
-
+      if (recordingActive) return stopRecording();
       if (!window.MediaRecorder || !compositeCanvas.captureStream) {
-        showToast('Video recording is browser mein supported nahi hai.');
+        showToast('Video recording supported nahi hai.');
         return;
       }
 
+      renderer.render(scene, camera);
       drawCompositeFrame();
       const stream = compositeCanvas.captureStream(30);
       const mimeType = pickVideoMimeType();
       recordedChunks = [];
 
       try {
-        mediaRecorder = mimeType
-          ? new MediaRecorder(stream, { mimeType })
-          : new MediaRecorder(stream);
-      } catch (err) {
+        mediaRecorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+      } catch (_) {
         showToast('Recording start nahi ho saki.');
         return;
       }
 
       mediaRecorder.ondataavailable = (e) => {
-        if (e.data && e.data.size > 0) {
-          recordedChunks.push(e.data);
-        }
+        if (e.data && e.data.size > 0) recordedChunks.push(e.data);
       };
 
       mediaRecorder.onstop = () => {
@@ -878,7 +939,7 @@
         const blob = new Blob(recordedChunks, { type: usedType });
         const ts = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
         triggerDownload(blob, `ar-video-${ts}.${ext}`);
-        showToast(isMp4 ? 'MP4 video saved!' : 'Video saved (.webm — browser MP4 support nahi karta).', 4500);
+        showToast(isMp4 ? 'MP4 video saved!' : 'Video saved (.webm).', 4000);
       };
 
       mediaRecorder.start(250);
@@ -895,14 +956,42 @@
         const ss = String(secs % 60).padStart(2, '0');
         recTimerEl.textContent = `${mm}:${ss}`;
       }, 500);
-
-      function renderLoop() {
-        if (!recordingActive) return;
-        drawCompositeFrame();
-        recRafId = requestAnimationFrame(renderLoop);
-      }
-      renderLoop();
     });
+
+    // --- Animation Loop ---
+    const clock = new THREE.Clock();
+    function animate() {
+      requestAnimationFrame(animate);
+      const t = clock.getElapsedTime();
+
+      controls.update();
+
+      if (fxBlink && meshEntries.length > 0) {
+        const pulse = 0.25 + 0.75 * (0.5 + 0.5 * Math.sin(t * 6.0));
+        meshEntries.forEach(({ origMat, holoMat, edgeLine }) => {
+          const mats = Array.isArray(origMat) ? origMat : [origMat];
+          mats.forEach((m) => {
+            if (!fxHologram) {
+              m.transparent = true;
+              m.opacity = pulse;
+            }
+          });
+          holoMat.opacity = 0.12 + 0.38 * pulse;
+          edgeLine.material.opacity = pulse;
+        });
+      }
+
+      if (laserGroup.visible) {
+        laserRingMat.opacity = 0.7 + 0.3 * Math.sin(t * 8.0);
+      }
+
+      renderer.render(scene, camera);
+
+      if (recordingActive) {
+        drawCompositeFrame();
+      }
+    }
+    animate();
   </script>
 </body>
 </html>
