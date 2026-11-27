@@ -945,6 +945,8 @@
     let recTimerInterval = null;
     let recFrameInterval = null;
     let recStartTime = 0;
+    let recAudioCtx = null;
+    let recOsc = null;
 
     function drawCompositeFrame(forVideo = false) {
       let dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -1016,16 +1018,25 @@
       }, 'image/png');
     });
 
-    function pickVideoMimeType() {
-      const types = [
-        'video/mp4;codecs=avc1.42E01E',
-        'video/mp4;codecs=avc1.42001E',
-        'video/mp4;codecs=h264',
-        'video/mp4',
-        'video/webm;codecs=vp8',
-        'video/webm;codecs=vp9',
-        'video/webm'
-      ];
+    function pickVideoMimeType(hasAudio = false) {
+      const types = hasAudio
+        ? [
+            'video/mp4;codecs=avc1.42E01E,mp4a.40.2',
+            'video/mp4;codecs=avc1,mp4a.40.2',
+            'video/mp4',
+            'video/webm;codecs=vp8,opus',
+            'video/webm;codecs=vp9,opus',
+            'video/webm'
+          ]
+        : [
+            'video/mp4;codecs=avc1.42E01E',
+            'video/mp4;codecs=avc1.42001E',
+            'video/mp4;codecs=h264',
+            'video/mp4',
+            'video/webm;codecs=vp8',
+            'video/webm;codecs=vp9',
+            'video/webm'
+          ];
       return types.find((t) => window.MediaRecorder && MediaRecorder.isTypeSupported(t)) || '';
     }
 
@@ -1041,6 +1052,14 @@
 
       if (mediaRecorder && mediaRecorder.state !== 'inactive') {
         mediaRecorder.stop();
+      }
+      if (recOsc) {
+        try { recOsc.stop(); } catch (_) {}
+        recOsc = null;
+      }
+      if (recAudioCtx) {
+        try { recAudioCtx.close(); } catch (_) {}
+        recAudioCtx = null;
       }
     }
 
@@ -1081,8 +1100,32 @@
       renderer.render(scene, camera);
       drawCompositeFrame(true);
 
-      const stream = compositeCanvas.captureStream(24);
-      const mimeType = pickVideoMimeType();
+      const videoStream = compositeCanvas.captureStream(24);
+      const tracks = [...videoStream.getVideoTracks()];
+      let hasAudio = false;
+
+      // Add a silent audio track so WhatsApp locks the video to real-time duration
+      try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (AudioCtx) {
+          recAudioCtx = new AudioCtx();
+          const dest = recAudioCtx.createMediaStreamDestination();
+          recOsc = recAudioCtx.createOscillator();
+          const gain = recAudioCtx.createGain();
+          gain.gain.value = 0;
+          recOsc.connect(gain);
+          gain.connect(dest);
+          recOsc.start();
+          const audioTrack = dest.stream.getAudioTracks()[0];
+          if (audioTrack) {
+            tracks.push(audioTrack);
+            hasAudio = true;
+          }
+        }
+      } catch (_) {}
+
+      const stream = new MediaStream(tracks);
+      const mimeType = pickVideoMimeType(hasAudio);
       recordedChunks = [];
 
       try {
