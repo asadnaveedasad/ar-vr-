@@ -328,6 +328,16 @@
         <input type="range" class="sci-range" id="laser-slider" min="0" max="100" step="1" value="100" />
         <span id="laser-val">100%</span>
       </div>
+      <div class="slider-row">
+        <span style="color: #67e8f9; font-weight: 600;">Hologram</span>
+        <input type="range" class="sci-range" id="holo-slider" min="1" max="100" step="1" value="65" />
+        <span id="holo-val">65</span>
+      </div>
+      <div class="slider-row">
+        <span>Ground Shade</span>
+        <input type="range" id="shade-slider" min="0" max="100" step="1" value="55" />
+        <span id="shade-val">55%</span>
+      </div>
       <button class="btn btn-sci" id="edge-btn">Edge Glow</button>
       <button class="btn btn-sci" id="blink-btn">Blink</button>
       <button class="btn btn-sci" id="wire-btn">Wireframe</button>
@@ -356,6 +366,7 @@
     import * as THREE from 'three';
     import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
     import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+    import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
     const canvas = document.getElementById('three-canvas');
     const fileInput = document.getElementById('file-input');
@@ -368,6 +379,10 @@
     const scaleVal = document.getElementById('scale-val');
     const laserSlider = document.getElementById('laser-slider');
     const laserVal = document.getElementById('laser-val');
+    const holoSlider = document.getElementById('holo-slider');
+    const holoVal = document.getElementById('holo-val');
+    const shadeSlider = document.getElementById('shade-slider');
+    const shadeVal = document.getElementById('shade-val');
 
     const fxToggleBtn = document.getElementById('fx-toggle-btn');
     const fxPanel = document.getElementById('fx-panel');
@@ -406,29 +421,52 @@
     renderer.setSize(window.innerWidth, window.innerHeight);
     renderer.localClippingEnabled = true;
     renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.15;
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
     const scene = new THREE.Scene();
 
-    const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.01, 500);
-    camera.position.set(0, 1.2, 3.2);
+    // Realistic PBR Environment Lighting (fixes dark/black GLB materials)
+    const pmremGenerator = new THREE.PMREMGenerator(renderer);
+    scene.environment = pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
+
+    const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.02, 200);
+    camera.position.set(0, 0.85, 3.0);
 
     const controls = new OrbitControls(camera, canvas);
     controls.enableDamping = true;
     controls.dampingFactor = 0.08;
-    controls.minDistance = 0.35;
-    controls.maxDistance = 20;
+    controls.rotateSpeed = 0.85;
+    controls.zoomSpeed = 0.9;
+    controls.screenSpacePanning = true;
+    controls.minDistance = 0.4;
+    controls.maxDistance = 18;
 
-    // Lighting
-    const hemiLight = new THREE.HemisphereLight(0xffffff, 0x334155, 1.6);
+    // Studio + Ground Shadow Lighting
+    const hemiLight = new THREE.HemisphereLight(0xffffff, 0x475569, 0.8);
     scene.add(hemiLight);
 
-    const dirLight = new THREE.DirectionalLight(0xffffff, 2.0);
+    const dirLight = new THREE.DirectionalLight(0xffffff, 2.2);
     dirLight.position.set(3, 6, 4);
+    dirLight.castShadow = true;
+    dirLight.shadow.mapSize.set(2048, 2048);
+    dirLight.shadow.camera.near = 0.5;
+    dirLight.shadow.camera.far = 20;
+    dirLight.shadow.camera.left = -3;
+    dirLight.shadow.camera.right = 3;
+    dirLight.shadow.camera.top = 3;
+    dirLight.shadow.camera.bottom = -3;
+    dirLight.shadow.bias = -0.0005;
     scene.add(dirLight);
 
-    const fillLight = new THREE.DirectionalLight(0x93c5fd, 0.8);
-    fillLight.position.set(-4, 2, -3);
-    scene.add(fillLight);
+    // Ground Shadow Receiver Plane
+    const shadowMat = new THREE.ShadowMaterial({ opacity: 0.55 });
+    const shadowPlane = new THREE.Mesh(new THREE.PlaneGeometry(12, 12), shadowMat);
+    shadowPlane.rotation.x = -Math.PI / 2;
+    shadowPlane.receiveShadow = true;
+    scene.add(shadowPlane);
 
     // Clipping plane for Laser Cut Reveal
     const clipPlane = new THREE.Plane(new THREE.Vector3(0, -1, 0), 100);
@@ -475,7 +513,62 @@
     let fxWireframe = false;
     let fxHologram = false;
     let laserPercent = 100;
+    let holoIntensity = 65;
     let currentScaleMultiplier = 1;
+
+    function createFresnelMaterial(isHologram) {
+      return new THREE.ShaderMaterial({
+        transparent: true,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
+        clipping: true,
+        clippingPlanes: [clipPlane],
+        uniforms: {
+          uColor: { value: new THREE.Color(0x00f0ff) },
+          uTime: { value: 0 },
+          uIntensity: { value: isHologram ? holoIntensity / 100 : 0.85 },
+          uIsHolo: { value: isHologram ? 1.0 : 0.0 }
+        },
+        vertexShader: `
+          #include <clipping_planes_pars_vertex>
+          varying vec3 vNormalW;
+          varying vec3 vViewDir;
+          varying vec3 vWorldPos;
+          void main() {
+            vec4 worldPos = modelMatrix * vec4(position, 1.0);
+            vWorldPos = worldPos.xyz;
+            vNormalW = normalize(mat3(modelMatrix) * normal);
+            vViewDir = normalize(cameraPosition - worldPos.xyz);
+            vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+            gl_Position = projectionMatrix * mvPosition;
+            #include <clipping_planes_vertex>
+          }
+        `,
+        fragmentShader: `
+          #include <clipping_planes_pars_fragment>
+          uniform vec3 uColor;
+          uniform float uTime;
+          uniform float uIntensity;
+          uniform float uIsHolo;
+          varying vec3 vNormalW;
+          varying vec3 vViewDir;
+          varying vec3 vWorldPos;
+          void main() {
+            #include <clipping_planes_fragment>
+            float ndotv = abs(dot(normalize(vNormalW), normalize(vViewDir)));
+            float fresnel = pow(1.0 - clamp(ndotv, 0.0, 1.0), uIsHolo > 0.5 ? 2.0 : 3.2);
+            float scanline = 1.0;
+            if (uIsHolo > 0.5) {
+              scanline = 0.65 + 0.35 * sin(vWorldPos.y * 45.0 - uTime * 6.0);
+            }
+            float baseFill = uIsHolo > 0.5 ? 0.14 : 0.0;
+            float alpha = (fresnel + baseFill) * scanline * uIntensity;
+            gl_FragColor = vec4(uColor * (1.2 + fresnel), clamp(alpha, 0.0, 0.95));
+          }
+        `
+      });
+    }
 
     // Move Position offset
     let cameraStream = null;
@@ -495,10 +588,9 @@
     function clearCurrentModel() {
       if (!modelRoot) return;
       scene.remove(modelRoot);
-      meshEntries.forEach(({ origMat, holoMat, edgeLine }) => {
+      meshEntries.forEach(({ origMat, holoMat, rimMesh }) => {
         holoMat.dispose();
-        edgeLine.geometry.dispose();
-        edgeLine.material.dispose();
+        rimMesh.material.dispose();
         if (Array.isArray(origMat)) origMat.forEach((m) => m.dispose());
         else origMat.dispose();
       });
@@ -507,19 +599,25 @@
     }
 
     function applyFXState() {
-      meshEntries.forEach(({ mesh, origMat, holoMat, edgeLine }) => {
+      meshEntries.forEach(({ mesh, origMat, holoMat, rimMesh }) => {
         const activeMat = fxHologram ? holoMat : origMat;
         mesh.material = activeMat;
 
-        const mats = Array.isArray(activeMat) ? activeMat : [activeMat];
-        mats.forEach((m) => {
-          m.wireframe = fxWireframe;
-          m.clippingPlanes = [clipPlane];
-          m.clipShadows = true;
-          m.needsUpdate = true;
-        });
+        if (fxHologram) {
+          holoMat.wireframe = fxWireframe;
+          holoMat.uniforms.uIntensity.value = holoIntensity / 100;
+        } else {
+          const mats = Array.isArray(origMat) ? origMat : [origMat];
+          mats.forEach((m) => {
+            m.wireframe = fxWireframe;
+            m.clippingPlanes = [clipPlane];
+            m.clipShadows = true;
+            m.needsUpdate = true;
+          });
+        }
 
-        edgeLine.visible = fxEdgeGlow || fxHologram;
+        rimMesh.visible = fxEdgeGlow && !fxHologram;
+        rimMesh.material.wireframe = fxWireframe;
       });
     }
 
@@ -579,7 +677,7 @@
           modelRoot = wrapper;
           scene.add(modelRoot);
 
-          // Compute normalized world bounds
+          // Compute normalized world bounds & align ground shadow plane
           const normBox = new THREE.Box3().setFromObject(modelRoot);
           const sphere = new THREE.Sphere();
           normBox.getBoundingSphere(sphere);
@@ -588,40 +686,28 @@
             maxY: normBox.max.y,
             radius: sphere.radius
           };
+          shadowPlane.position.y = modelBounds.minY;
 
-          // Prepare materials, hologram material, and glowing edges
+          // Prepare original materials, Fresnel edge glow & sci-fi hologram shader
           modelRoot.traverse((child) => {
             if (!child.isMesh) return;
+            child.castShadow = true;
+            child.receiveShadow = true;
+
             const origMat = child.material;
             const mats = Array.isArray(origMat) ? origMat : [origMat];
             mats.forEach((m) => {
-              m.side = THREE.DoubleSide;
               m.clippingPlanes = [clipPlane];
+              m.clipShadows = true;
             });
 
-            const holoMat = new THREE.MeshBasicMaterial({
-              color: 0x00f0ff,
-              transparent: true,
-              opacity: 0.35,
-              blending: THREE.AdditiveBlending,
-              depthWrite: false,
-              side: THREE.DoubleSide,
-              clippingPlanes: [clipPlane]
-            });
+            const holoMat = createFresnelMaterial(true);
+            const rimMat = createFresnelMaterial(false);
+            const rimMesh = new THREE.Mesh(child.geometry, rimMat);
+            rimMesh.visible = false;
+            child.add(rimMesh);
 
-            const edgesGeo = new THREE.EdgesGeometry(child.geometry, 24);
-            const edgesMat = new THREE.LineBasicMaterial({
-              color: 0x00f0ff,
-              transparent: true,
-              opacity: 0.95,
-              blending: THREE.AdditiveBlending,
-              clippingPlanes: [clipPlane]
-            });
-            const edgeLine = new THREE.LineSegments(edgesGeo, edgesMat);
-            edgeLine.visible = false;
-            child.add(edgeLine);
-
-            meshEntries.push({ mesh: child, origMat, holoMat, edgeLine });
+            meshEntries.push({ mesh: child, origMat, holoMat, rimMesh });
           });
 
           // Reset view & sliders
@@ -674,6 +760,7 @@
       const sphere = new THREE.Sphere();
       box.getBoundingSphere(sphere);
       modelBounds = { minY: box.min.y, maxY: box.max.y, radius: sphere.radius };
+      shadowPlane.position.y = modelBounds.minY;
       controls.minDistance = Math.max(modelBounds.radius * 1.15, 0.4);
       updateLaserCut();
     });
@@ -690,6 +777,26 @@
       updateLaserCut();
     });
 
+    holoSlider.addEventListener('input', (e) => {
+      holoIntensity = parseInt(e.target.value, 10);
+      holoVal.textContent = `${holoIntensity}`;
+      if (!fxHologram) {
+        fxHologram = true;
+        holoBtn.classList.add('active');
+        applyFXState();
+      } else {
+        meshEntries.forEach(({ holoMat }) => {
+          holoMat.uniforms.uIntensity.value = holoIntensity / 100;
+        });
+      }
+    });
+
+    shadeSlider.addEventListener('input', (e) => {
+      const val = parseInt(e.target.value, 10);
+      shadeVal.textContent = `${val}%`;
+      shadowMat.opacity = val / 100;
+    });
+
     edgeBtn.addEventListener('click', () => {
       fxEdgeGlow = !fxEdgeGlow;
       edgeBtn.classList.toggle('active', fxEdgeGlow);
@@ -700,11 +807,11 @@
       fxBlink = !fxBlink;
       blinkBtn.classList.toggle('active', fxBlink);
       if (!fxBlink) {
-        meshEntries.forEach(({ origMat, holoMat, edgeLine }) => {
+        meshEntries.forEach(({ origMat, holoMat, rimMesh }) => {
           const mats = Array.isArray(origMat) ? origMat : [origMat];
           mats.forEach((m) => { if ('opacity' in m) m.opacity = 1; });
-          holoMat.opacity = 0.35;
-          edgeLine.material.opacity = 0.95;
+          holoMat.uniforms.uIntensity.value = holoIntensity / 100;
+          rimMesh.material.uniforms.uIntensity.value = 0.85;
         });
       }
     });
@@ -742,6 +849,7 @@
         const sphere = new THREE.Sphere();
         box.getBoundingSphere(sphere);
         modelBounds = { minY: box.min.y, maxY: box.max.y, radius: sphere.radius };
+        shadowPlane.position.y = modelBounds.minY;
         controls.minDistance = Math.max(modelBounds.radius * 1.15, 0.4);
       }
       laserPercent = 100;
@@ -966,9 +1074,10 @@
 
       controls.update();
 
-      if (fxBlink && meshEntries.length > 0) {
-        const pulse = 0.25 + 0.75 * (0.5 + 0.5 * Math.sin(t * 6.0));
-        meshEntries.forEach(({ origMat, holoMat, edgeLine }) => {
+      meshEntries.forEach(({ origMat, holoMat, rimMesh }) => {
+        holoMat.uniforms.uTime.value = t;
+        if (fxBlink) {
+          const pulse = 0.25 + 0.75 * (0.5 + 0.5 * Math.sin(t * 6.0));
           const mats = Array.isArray(origMat) ? origMat : [origMat];
           mats.forEach((m) => {
             if (!fxHologram) {
@@ -976,10 +1085,10 @@
               m.opacity = pulse;
             }
           });
-          holoMat.opacity = 0.12 + 0.38 * pulse;
-          edgeLine.material.opacity = pulse;
-        });
-      }
+          holoMat.uniforms.uIntensity.value = (holoIntensity / 100) * pulse;
+          rimMesh.material.uniforms.uIntensity.value = 0.95 * pulse;
+        }
+      });
 
       if (laserGroup.visible) {
         laserRingMat.opacity = 0.7 + 0.3 * Math.sin(t * 8.0);
