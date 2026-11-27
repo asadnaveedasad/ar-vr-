@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>GLB AR/VR Sci-Fi Viewer</title>
+  <script src="https://cdn.jsdelivr.net/npm/fix-webm-duration@1.0.6/fix-webm-duration.js"></script>
   <script type="importmap">
     {
       "imports": {
@@ -942,6 +943,7 @@
     let recordedChunks = [];
     let recordingActive = false;
     let recTimerInterval = null;
+    let recFrameInterval = null;
     let recStartTime = 0;
 
     function drawCompositeFrame(forVideo = false) {
@@ -951,8 +953,8 @@
 
       if (forVideo) {
         const maxSide = Math.max(window.innerWidth, window.innerHeight);
-        const scale = maxSide > 960 ? 960 / maxSide : 1;
-        // H.264 requires even width and height
+        const scale = maxSide > 720 ? 720 / maxSide : 1;
+        // H.264 / VP8 requires even width and height
         w = Math.floor(window.innerWidth * scale) & ~1;
         h = Math.floor(window.innerHeight * scale) & ~1;
         dpr = scale;
@@ -1031,6 +1033,8 @@
       recordingActive = false;
       if (recTimerInterval) clearInterval(recTimerInterval);
       recTimerInterval = null;
+      if (recFrameInterval) clearInterval(recFrameInterval);
+      recFrameInterval = null;
       recBadge.classList.remove('active');
       recordBtn.classList.remove('btn-recording');
       recordBtn.textContent = 'Record MP4';
@@ -1047,6 +1051,12 @@
       recBadge.classList.add('active');
       recordBtn.classList.add('btn-recording');
       recordBtn.textContent = 'Stop Rec';
+
+      // Pump composite frames at a steady 24fps so WhatsApp doesn't speed up / shorten the video
+      if (recFrameInterval) clearInterval(recFrameInterval);
+      recFrameInterval = setInterval(() => {
+        if (recordingActive) drawCompositeFrame(true);
+      }, 1000 / 24);
 
       recTimerInterval = setInterval(() => {
         const secs = Math.floor((Date.now() - recStartTime) / 1000);
@@ -1071,7 +1081,7 @@
       renderer.render(scene, camera);
       drawCompositeFrame(true);
 
-      const stream = compositeCanvas.captureStream(30);
+      const stream = compositeCanvas.captureStream(24);
       const mimeType = pickVideoMimeType();
       recordedChunks = [];
 
@@ -1099,13 +1109,29 @@
       };
 
       mediaRecorder.onstop = () => {
+        const durationMs = Math.max(1000, Date.now() - recStartTime);
         const usedType = mediaRecorder.mimeType || mimeType || 'video/webm';
         const isMp4 = usedType.includes('mp4');
         const ext = isMp4 ? 'mp4' : 'webm';
-        const blob = new Blob(recordedChunks, { type: usedType });
+        const rawBlob = new Blob(recordedChunks, { type: usedType });
         const ts = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
-        triggerDownload(blob, `ar-video-${ts}.${ext}`);
-        showToast(isMp4 ? 'MP4 video saved!' : 'Video saved (.webm).', 4000);
+
+        const saveFinal = (finalBlob) => {
+          triggerDownload(finalBlob, `ar-video-${ts}.${ext}`);
+          showToast(isMp4 ? 'MP4 video saved!' : 'Video saved (.webm).', 4000);
+        };
+
+        if (!isMp4 && typeof window.ysFixWebmDuration === 'function') {
+          try {
+            window.ysFixWebmDuration(rawBlob, durationMs, (fixedBlob) => {
+              saveFinal(fixedBlob || rawBlob);
+            }, { logger: false });
+          } catch (_) {
+            saveFinal(rawBlob);
+          }
+        } else {
+          saveFinal(rawBlob);
+        }
       };
 
       mediaRecorder.start(500);
@@ -1141,10 +1167,6 @@
       }
 
       renderer.render(scene, camera);
-
-      if (recordingActive) {
-        drawCompositeFrame(true);
-      }
     }
     animate();
   </script>
