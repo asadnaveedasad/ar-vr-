@@ -696,9 +696,13 @@
           };
           shadowPlane.position.y = modelBounds.minY;
 
-          // Prepare original materials, Fresnel edge glow & sci-fi hologram shader
+          // Collect meshes first (never mutate children inside traverse!)
+          const meshes = [];
           modelRoot.traverse((child) => {
-            if (!child.isMesh) return;
+            if (child.isMesh) meshes.push(child);
+          });
+
+          for (const child of meshes) {
             child.castShadow = true;
             child.receiveShadow = true;
 
@@ -716,7 +720,7 @@
             child.add(rimMesh);
 
             meshEntries.push({ mesh: child, origMat, holoMat, rimMesh });
-          });
+          }
 
           // Reset view & sliders
           currentScaleMultiplier = 1;
