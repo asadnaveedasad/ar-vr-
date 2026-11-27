@@ -5,13 +5,16 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>GLB AR/VR Viewer</title>
   <script>
-    // Ensure WebGL canvas keeps its drawing buffer and keep a direct reference for video recording
+    // Ensure WebGL canvas keeps its drawing buffer and track real rendering canvases
     (function () {
+      window.__mvWebGLCanvases = [];
       const origGetContext = HTMLCanvasElement.prototype.getContext;
       HTMLCanvasElement.prototype.getContext = function (type, attrs) {
         if (type === 'webgl' || type === 'webgl2') {
           attrs = Object.assign({}, attrs, { preserveDrawingBuffer: true });
-          window.__mvWebGLCanvas = this;
+          if (!window.__mvWebGLCanvases.includes(this)) {
+            window.__mvWebGLCanvases.push(this);
+          }
         }
         return origGetContext.call(this, type, attrs);
       };
@@ -377,6 +380,9 @@
     id="viewer"
     camera-controls
     touch-action="none"
+    min-camera-orbit="auto auto 105%"
+    min-field-of-view="15deg"
+    max-field-of-view="90deg"
     ar
     ar-modes="webxr scene-viewer quick-look"
     ar-scale="auto"
@@ -510,6 +516,9 @@
       const s = parseFloat(e.target.value);
       scaleVal.textContent = `${s.toFixed(1)}x`;
       viewer.scale = `${s} ${s} ${s}`;
+      if (typeof viewer.updateFraming === 'function') {
+        viewer.updateFraming();
+      }
     });
 
     // Auto-rotate toggle
@@ -668,14 +677,29 @@
     let recStartTime = 0;
 
     function getModelWebGLCanvas() {
-      if (window.__mvWebGLCanvas && window.__mvWebGLCanvas.width > 0) {
-        return window.__mvWebGLCanvas;
+      const shadowCanvases = Array.from(viewer.shadowRoot?.querySelectorAll('canvas') || []);
+      const visibleShadow = shadowCanvases.find((c) => c.classList.contains('show') && c.width > 0 && c.height > 0);
+      if (visibleShadow) return visibleShadow;
+
+      let best = null;
+      let bestArea = 0;
+      for (const c of shadowCanvases) {
+        const area = c.width * c.height;
+        if (area > bestArea) {
+          bestArea = area;
+          best = c;
+        }
       }
-      const canvases = viewer.shadowRoot?.querySelectorAll('canvas') || [];
-      for (const c of canvases) {
-        if (c.width > 0 && c.height > 0) return c;
+      if (best) return best;
+
+      for (const c of window.__mvWebGLCanvases || []) {
+        const area = c.width * c.height;
+        if (area > bestArea) {
+          bestArea = area;
+          best = c;
+        }
       }
-      return null;
+      return best;
     }
 
     function drawCameraBackground(w, h) {
@@ -747,7 +771,10 @@
       drawCameraBackground(w, h);
 
       try {
-        const modelBlob = await viewer.toBlob({ mimeType: 'image/png' });
+        if (typeof viewer.jumpCameraToGoal === 'function') {
+          viewer.jumpCameraToGoal();
+        }
+        const modelBlob = await viewer.toBlob({ mimeType: 'image/png', idealAspect: false });
         const modelUrl = URL.createObjectURL(modelBlob);
         const img = new Image();
         await new Promise((resolve, reject) => {
