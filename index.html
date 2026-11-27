@@ -4,6 +4,18 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>GLB AR/VR Viewer</title>
+  <script>
+    // Ensure WebGL canvas keeps its drawing buffer for photo/video capture
+    (function () {
+      const origGetContext = HTMLCanvasElement.prototype.getContext;
+      HTMLCanvasElement.prototype.getContext = function (type, attrs) {
+        if (type === 'webgl' || type === 'webgl2') {
+          attrs = Object.assign({}, attrs, { preserveDrawingBuffer: true });
+        }
+        return origGetContext.call(this, type, attrs);
+      };
+    })();
+  </script>
   <script type="module" src="https://ajax.googleapis.com/ajax/libs/model-viewer/3.5.0/model-viewer.min.js"></script>
   <style>
     :root {
@@ -114,6 +126,60 @@
       background: #f59e0b;
       color: #451a03;
       border-color: transparent;
+    }
+
+    .btn-record {
+      background: #ef4444;
+      color: #ffffff;
+      border-color: transparent;
+    }
+
+    .btn-recording {
+      background: #dc2626;
+      color: #ffffff;
+      border-color: #fecaca;
+      animation: pulseRec 1s ease-in-out infinite;
+    }
+
+    @keyframes pulseRec {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.7; }
+    }
+
+    #rec-badge {
+      display: none;
+      position: fixed;
+      top: 14px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 25;
+      background: rgba(220, 38, 38, 0.92);
+      color: #fff;
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.5px;
+      align-items: center;
+      gap: 6px;
+    }
+
+    #rec-badge.active {
+      display: inline-flex;
+    }
+
+    #flash-overlay {
+      position: fixed;
+      inset: 0;
+      background: #fff;
+      opacity: 0;
+      pointer-events: none;
+      z-index: 40;
+      transition: opacity 0.18s ease-out;
+    }
+
+    #flash-overlay.flash {
+      opacity: 0.75;
     }
 
     /* Empty state / Dropzone */
@@ -338,6 +404,8 @@
     <button class="btn" id="reset-btn" title="Reset camera & scale">Reset</button>
   </div>
 
+  <div id="rec-badge">● REC <span id="rec-timer">00:00</span></div>
+  <div id="flash-overlay"></div>
   <div id="status-toast"></div>
 
   <div id="empty-state">
@@ -364,6 +432,8 @@
       <button class="btn" id="cam-btn">Camera Overlay</button>
       <button class="btn" id="move-btn" style="display: none;">Move Position</button>
       <button class="btn" id="rotate-btn">Auto-Rotate</button>
+      <button class="btn" id="photo-btn">Take Photo</button>
+      <button class="btn btn-record" id="record-btn">Record Video</button>
     </div>
   </div>
 
@@ -578,6 +648,199 @@
       } catch (err) {
         showToast('Camera permission denied or HTTPS required.');
       }
+    });
+
+    // --- Photo & Video Recording (Camera + 3D Model Composite) ---
+    const photoBtn = document.getElementById('photo-btn');
+    const recordBtn = document.getElementById('record-btn');
+    const recBadge = document.getElementById('rec-badge');
+    const recTimerEl = document.getElementById('rec-timer');
+    const flashOverlay = document.getElementById('flash-overlay');
+
+    const compositeCanvas = document.createElement('canvas');
+    const compositeCtx = compositeCanvas.getContext('2d');
+    let mediaRecorder = null;
+    let recordedChunks = [];
+    let recordingActive = false;
+    let recRafId = null;
+    let recTimerInterval = null;
+    let recStartTime = 0;
+
+    function getModelWebGLCanvas() {
+      return viewer.shadowRoot?.querySelector('canvas') || null;
+    }
+
+    function drawCompositeFrame() {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const w = Math.floor(window.innerWidth * dpr);
+      const h = Math.floor(window.innerHeight * dpr);
+      if (compositeCanvas.width !== w || compositeCanvas.height !== h) {
+        compositeCanvas.width = w;
+        compositeCanvas.height = h;
+      }
+
+      // 1. Draw background (live camera with object-fit: cover math, or solid bg)
+      if (cameraStream && camFeed.readyState >= 2 && camFeed.videoWidth > 0) {
+        const vw = camFeed.videoWidth;
+        const vh = camFeed.videoHeight;
+        const canvasRatio = w / h;
+        const videoRatio = vw / vh;
+        let sx = 0, sy = 0, sw = vw, sh = vh;
+
+        if (videoRatio > canvasRatio) {
+          sw = vh * canvasRatio;
+          sx = (vw - sw) / 2;
+        } else {
+          sh = vw / canvasRatio;
+          sy = (vh - sh) / 2;
+        }
+        compositeCtx.drawImage(camFeed, sx, sy, sw, sh, 0, 0, w, h);
+      } else {
+        compositeCtx.fillStyle = '#0f172a';
+        compositeCtx.fillRect(0, 0, w, h);
+      }
+
+      // 2. Draw 3D model WebGL canvas on top (respecting Move Position offset)
+      const glCanvas = getModelWebGLCanvas();
+      if (glCanvas && glCanvas.width > 0 && glCanvas.height > 0) {
+        compositeCtx.drawImage(
+          glCanvas,
+          offsetX * dpr,
+          offsetY * dpr,
+          w,
+          h
+        );
+      }
+    }
+
+    function triggerDownload(blob, filename) {
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+    }
+
+    photoBtn.addEventListener('click', () => {
+      if (!viewer.src) {
+        showToast('Pehle koi .glb model upload karein.');
+        return;
+      }
+      drawCompositeFrame();
+      flashOverlay.classList.add('flash');
+      setTimeout(() => flashOverlay.classList.remove('flash'), 180);
+
+      compositeCanvas.toBlob((blob) => {
+        if (!blob) {
+          showToast('Photo capture failed.');
+          return;
+        }
+        const ts = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+        triggerDownload(blob, `ar-photo-${ts}.png`);
+        showToast('Photo saved!');
+      }, 'image/png');
+    });
+
+    function pickVideoMimeType() {
+      const candidates = [
+        'video/mp4;codecs=avc1.42E01E',
+        'video/mp4',
+        'video/webm;codecs=vp9',
+        'video/webm;codecs=vp8',
+        'video/webm'
+      ];
+      for (const type of candidates) {
+        if (window.MediaRecorder && MediaRecorder.isTypeSupported(type)) {
+          return type;
+        }
+      }
+      return '';
+    }
+
+    function stopRecording() {
+      recordingActive = false;
+      if (recRafId) cancelAnimationFrame(recRafId);
+      if (recTimerInterval) clearInterval(recTimerInterval);
+      recRafId = null;
+      recTimerInterval = null;
+      recBadge.classList.remove('active');
+      recordBtn.classList.remove('btn-recording');
+      recordBtn.textContent = 'Record Video';
+      if (mediaRecorder && mediaRecorder.state !== 'inactive') {
+        mediaRecorder.stop();
+      }
+    }
+
+    recordBtn.addEventListener('click', () => {
+      if (!viewer.src) {
+        showToast('Pehle koi .glb model upload karein.');
+        return;
+      }
+
+      if (recordingActive) {
+        stopRecording();
+        return;
+      }
+
+      if (!window.MediaRecorder || !compositeCanvas.captureStream) {
+        showToast('Video recording is browser mein supported nahi hai.');
+        return;
+      }
+
+      drawCompositeFrame();
+      const stream = compositeCanvas.captureStream(30);
+      const mimeType = pickVideoMimeType();
+      recordedChunks = [];
+
+      try {
+        mediaRecorder = mimeType
+          ? new MediaRecorder(stream, { mimeType })
+          : new MediaRecorder(stream);
+      } catch (err) {
+        showToast('Recording start nahi ho saki.');
+        return;
+      }
+
+      mediaRecorder.ondataavailable = (e) => {
+        if (e.data && e.data.size > 0) {
+          recordedChunks.push(e.data);
+        }
+      };
+
+      mediaRecorder.onstop = () => {
+        const usedType = mediaRecorder.mimeType || mimeType || 'video/webm';
+        const isMp4 = usedType.includes('mp4');
+        const ext = isMp4 ? 'mp4' : 'webm';
+        const blob = new Blob(recordedChunks, { type: usedType });
+        const ts = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+        triggerDownload(blob, `ar-video-${ts}.${ext}`);
+        showToast(isMp4 ? 'MP4 video saved!' : 'Video saved (.webm — browser MP4 support nahi karta).', 4500);
+      };
+
+      mediaRecorder.start(250);
+      recordingActive = true;
+      recStartTime = Date.now();
+      recTimerEl.textContent = '00:00';
+      recBadge.classList.add('active');
+      recordBtn.classList.add('btn-recording');
+      recordBtn.textContent = 'Stop Rec';
+
+      recTimerInterval = setInterval(() => {
+        const secs = Math.floor((Date.now() - recStartTime) / 1000);
+        const mm = String(Math.floor(secs / 60)).padStart(2, '0');
+        const ss = String(secs % 60).padStart(2, '0');
+        recTimerEl.textContent = `${mm}:${ss}`;
+      }, 500);
+
+      function renderLoop() {
+        if (!recordingActive) return;
+        drawCompositeFrame();
+        recRafId = requestAnimationFrame(renderLoop);
+      }
+      renderLoop();
     });
   </script>
 </body>
