@@ -8,7 +8,8 @@
     {
       "imports": {
         "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
-        "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+        "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/",
+        "mp4-muxer": "https://cdn.jsdelivr.net/npm/mp4-muxer@5.1.3/build/mp4-muxer.mjs"
       }
     }
   </script>
@@ -369,6 +370,7 @@
     import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
     import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
     import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+    import * as Mp4Muxer from 'mp4-muxer';
 
     const canvas = document.getElementById('three-canvas');
     const fileInput = document.getElementById('file-input');
@@ -935,7 +937,7 @@
       }
     });
 
-    // --- Photo & MP4 Video Recording ---
+    // --- Photo & WhatsApp-Compatible MP4 Video Recording ---
     const compositeCanvas = document.createElement('canvas');
     const compositeCtx = compositeCanvas.getContext('2d');
     let mediaRecorder = null;
@@ -944,17 +946,25 @@
     let recTimerInterval = null;
     let recStartTime = 0;
 
+    // WebCodecs + mp4-muxer state (produces standard H.264 MP4 with fastStart for WhatsApp)
+    let useWebCodecs = false;
+    let mp4Muxer = null;
+    let videoEncoder = null;
+    let recPerfStart = 0;
+    let recFrameIndex = 0;
+    let lastEncodedMs = 0;
+
     function drawCompositeFrame(forVideo = false) {
       let dpr = Math.min(window.devicePixelRatio || 1, 2);
       let w = Math.floor(window.innerWidth * dpr);
       let h = Math.floor(window.innerHeight * dpr);
 
-      // Keep video resolution <= 960px on longest side so mobile MediaRecorder can record long videos smoothly
       if (forVideo) {
         const maxSide = Math.max(window.innerWidth, window.innerHeight);
         const scale = maxSide > 960 ? 960 / maxSide : 1;
-        w = Math.floor(window.innerWidth * scale);
-        h = Math.floor(window.innerHeight * scale);
+        // H.264 requires even width and height
+        w = Math.floor(window.innerWidth * scale) & ~1;
+        h = Math.floor(window.innerHeight * scale) & ~1;
         dpr = scale;
       }
 
@@ -1025,31 +1035,106 @@
       return types.find((t) => window.MediaRecorder && MediaRecorder.isTypeSupported(t)) || '';
     }
 
-    function stopRecording() {
+    async function stopRecording() {
       recordingActive = false;
       if (recTimerInterval) clearInterval(recTimerInterval);
       recTimerInterval = null;
       recBadge.classList.remove('active');
       recordBtn.classList.remove('btn-recording');
       recordBtn.textContent = 'Record MP4';
+
+      if (useWebCodecs && videoEncoder && mp4Muxer) {
+        useWebCodecs = false;
+        try {
+          await videoEncoder.flush();
+          videoEncoder.close();
+          mp4Muxer.finalize();
+          const blob = new Blob([mp4Muxer.target.buffer], { type: 'video/mp4' });
+          const ts = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+          triggerDownload(blob, `ar-video-${ts}.mp4`);
+          showToast('MP4 video saved (WhatsApp ready)!', 4000);
+        } catch (err) {
+          showToast('MP4 save error: ' + (err?.message || 'Unknown'), 4000);
+        } finally {
+          videoEncoder = null;
+          mp4Muxer = null;
+        }
+        return;
+      }
+
       if (mediaRecorder && mediaRecorder.state !== 'inactive') {
         mediaRecorder.stop();
       }
     }
 
-    recordBtn.addEventListener('click', () => {
+    function startRecTimerUI() {
+      recordingActive = true;
+      recStartTime = Date.now();
+      recPerfStart = performance.now();
+      recFrameIndex = 0;
+      lastEncodedMs = 0;
+      recTimerEl.textContent = '00:00';
+      recBadge.classList.add('active');
+      recordBtn.classList.add('btn-recording');
+      recordBtn.textContent = 'Stop Rec';
+
+      recTimerInterval = setInterval(() => {
+        const secs = Math.floor((Date.now() - recStartTime) / 1000);
+        const mm = String(Math.floor(secs / 60)).padStart(2, '0');
+        const ss = String(secs % 60).padStart(2, '0');
+        recTimerEl.textContent = `${mm}:${ss}`;
+      }, 500);
+    }
+
+    recordBtn.addEventListener('click', async () => {
       if (!modelRoot) {
         showToast('Pehle koi .glb model upload karein.');
         return;
       }
       if (recordingActive) return stopRecording();
+
+      renderer.render(scene, camera);
+      drawCompositeFrame(true);
+      const w = compositeCanvas.width;
+      const h = compositeCanvas.height;
+
+      // Prefer WebCodecs + mp4-muxer for clean H.264 MP4 with proper duration metadata
+      if (typeof VideoEncoder !== 'undefined' && typeof VideoFrame !== 'undefined') {
+        try {
+          const config = {
+            codec: 'avc1.42001f',
+            width: w,
+            height: h,
+            bitrate: 2_500_000,
+            framerate: 24
+          };
+          const support = await VideoEncoder.isConfigSupported(config);
+          if (support.supported) {
+            mp4Muxer = new Mp4Muxer.Muxer({
+              target: new Mp4Muxer.ArrayBufferTarget(),
+              video: { codec: 'avc', width: w, height: h },
+              fastStart: 'in-memory'
+            });
+            videoEncoder = new VideoEncoder({
+              output: (chunk, meta) => mp4Muxer.addVideoChunk(chunk, meta),
+              error: () => { stopRecording(); }
+            });
+            videoEncoder.configure(config);
+            useWebCodecs = true;
+            startRecTimerUI();
+            return;
+          }
+        } catch (_) {
+          useWebCodecs = false;
+        }
+      }
+
+      // Fallback to MediaRecorder
       if (!window.MediaRecorder || !compositeCanvas.captureStream) {
         showToast('Video recording supported nahi hai.');
         return;
       }
 
-      renderer.render(scene, camera);
-      drawCompositeFrame(true);
       const stream = compositeCanvas.captureStream(24);
       const mimeType = pickVideoMimeType();
       recordedChunks = [];
@@ -1088,19 +1173,8 @@
       };
 
       mediaRecorder.start(1000);
-      recordingActive = true;
-      recStartTime = Date.now();
-      recTimerEl.textContent = '00:00';
-      recBadge.classList.add('active');
-      recordBtn.classList.add('btn-recording');
-      recordBtn.textContent = 'Stop Rec';
-
-      recTimerInterval = setInterval(() => {
-        const secs = Math.floor((Date.now() - recStartTime) / 1000);
-        const mm = String(Math.floor(secs / 60)).padStart(2, '0');
-        const ss = String(secs % 60).padStart(2, '0');
-        recTimerEl.textContent = `${mm}:${ss}`;
-      }, 500);
+      useWebCodecs = false;
+      startRecTimerUI();
     });
 
     // --- Animation Loop ---
@@ -1135,6 +1209,18 @@
 
       if (recordingActive) {
         drawCompositeFrame(true);
+        if (useWebCodecs && videoEncoder && videoEncoder.state === 'configured') {
+          const nowMs = performance.now() - recPerfStart;
+          if (nowMs - lastEncodedMs >= 40) { // ~24 fps
+            lastEncodedMs = nowMs;
+            const frame = new VideoFrame(compositeCanvas, {
+              timestamp: Math.round(nowMs * 1000)
+            });
+            videoEncoder.encode(frame, { keyFrame: recFrameIndex % 24 === 0 });
+            frame.close();
+            recFrameIndex++;
+          }
+        }
       }
     }
     animate();
