@@ -940,7 +940,7 @@
 
     // --- Photo & Video Recording (CFR MP4 for WhatsApp/Instagram + MediaRecorder fallback) ---
     const compositeCanvas = document.createElement('canvas');
-    const compositeCtx = compositeCanvas.getContext('2d', { alpha: false, willReadFrequently: true });
+    const compositeCtx = compositeCanvas.getContext('2d', { alpha: false });
     let mediaRecorder = null;
     let recordedChunks = [];
     let recordingActive = false;
@@ -951,7 +951,7 @@
     let recOsc = null;
 
     // WebCodecs + mp4-muxer state (CFR H.264 MP4 with fastStart)
-    const REC_FPS = 15;
+    const REC_FPS = 24;
     const REC_FRAME_US = Math.round(1_000_000 / REC_FPS);
     let useWebCodecs = false;
     let mp4Muxer = null;
@@ -1062,14 +1062,23 @@
       if (targetIndex <= recFrameIndex) return;
 
       try {
+        const baseFrame = new VideoFrame(compositeCanvas, {
+          timestamp: recFrameIndex * REC_FRAME_US,
+          duration: REC_FRAME_US
+        });
         for (let i = recFrameIndex; i < targetIndex; i++) {
-          const f = new VideoFrame(compositeCanvas, {
-            timestamp: i * REC_FRAME_US,
-            duration: REC_FRAME_US
-          });
+          let f;
+          try {
+            f = (i === recFrameIndex)
+              ? baseFrame
+              : new VideoFrame(baseFrame, { timestamp: i * REC_FRAME_US, duration: REC_FRAME_US });
+          } catch (_) {
+            f = new VideoFrame(compositeCanvas, { timestamp: i * REC_FRAME_US, duration: REC_FRAME_US });
+          }
           videoEncoder.encode(f, { keyFrame: i % REC_FPS === 0 });
-          f.close();
+          if (f !== baseFrame) f.close();
         }
+        baseFrame.close();
         recFrameIndex = targetIndex;
       } catch (err) {
         showToast('Encode error: ' + (err?.message || 'Unknown'), 4000);
