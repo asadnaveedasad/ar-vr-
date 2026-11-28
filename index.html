@@ -420,9 +420,10 @@
       canvas,
       antialias: true,
       alpha: true,
-      preserveDrawingBuffer: true
+      preserveDrawingBuffer: true,
+      powerPreference: 'high-performance'
     });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     renderer.setSize(window.innerWidth, window.innerHeight);
     renderer.localClippingEnabled = true;
     renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -456,7 +457,7 @@
     const dirLight = new THREE.DirectionalLight(0xffffff, 2.2);
     dirLight.position.set(3, 6, 4);
     dirLight.castShadow = true;
-    dirLight.shadow.mapSize.set(2048, 2048);
+    dirLight.shadow.mapSize.set(1024, 1024);
     dirLight.shadow.camera.near = 0.5;
     dirLight.shadow.camera.far = 20;
     dirLight.shadow.camera.left = -3;
@@ -530,7 +531,7 @@
       return new THREE.ShaderMaterial({
         transparent: true,
         depthWrite: false,
-        side: THREE.DoubleSide,
+        side: THREE.FrontSide,
         blending: THREE.AdditiveBlending,
         clipping: true,
         clippingPlanes: [clipPlane],
@@ -1098,7 +1099,7 @@
       recordBtn.textContent = 'Record MP4';
 
       // Restore display pixel ratio
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
       renderer.setSize(window.innerWidth, window.innerHeight);
 
       if (useWebCodecs && videoEncoder && mp4Muxer) {
@@ -1153,9 +1154,12 @@
       renderer.setSize(window.innerWidth, window.innerHeight);
       renderer.render(scene, camera);
 
-      if (useWebCodecs) encodeVideoTick();
+      if (useWebCodecs) encodeVideoTick(false);
+      // Light backup interval only in case rAF throttles; main encoding runs inside animate()
       if (recFrameInterval) clearInterval(recFrameInterval);
-      recFrameInterval = setInterval(() => encodeVideoTick(false), 1000 / REC_FPS);
+      recFrameInterval = setInterval(() => {
+        if (recordingActive && !useWebCodecs) drawCompositeFrame(true);
+      }, 1000 / REC_FPS);
 
       recTimerInterval = setInterval(() => {
         const secs = Math.floor((Date.now() - recStartTime) / 1000);
@@ -1176,6 +1180,7 @@
             height: h,
             bitrate: 1_200_000,
             framerate: REC_FPS,
+            latencyMode: 'realtime',
             hardwareAcceleration: hw,
             avc: { format: 'avc' }
           };
@@ -1345,6 +1350,13 @@
       }
 
       renderer.render(scene, camera);
+
+      if (recordingActive && useWebCodecs) {
+        const nowMs = performance.now() - recPerfStart;
+        if (nowMs >= recFrameIndex * (1000 / REC_FPS)) {
+          encodeVideoTick(false);
+        }
+      }
     }
     animate();
   </script>
