@@ -1061,20 +1061,20 @@
       const targetIndex = Math.max(recFrameIndex + (isFinal ? 0 : 1), Math.floor((elapsedMs / 1000) * REC_FPS));
       if (targetIndex <= recFrameIndex) return;
 
-      const baseFrame = new VideoFrame(compositeCanvas, {
-        timestamp: recFrameIndex * REC_FRAME_US,
-        duration: REC_FRAME_US
-      });
-      for (let i = recFrameIndex; i < targetIndex; i++) {
-        const f = new VideoFrame(baseFrame, {
-          timestamp: i * REC_FRAME_US,
-          duration: REC_FRAME_US
-        });
-        videoEncoder.encode(f, { keyFrame: i % REC_FPS === 0 });
-        f.close();
+      try {
+        for (let i = recFrameIndex; i < targetIndex; i++) {
+          const f = new VideoFrame(compositeCanvas, {
+            timestamp: i * REC_FRAME_US,
+            duration: REC_FRAME_US
+          });
+          videoEncoder.encode(f, { keyFrame: i % REC_FPS === 0 });
+          f.close();
+        }
+        recFrameIndex = targetIndex;
+      } catch (err) {
+        showToast('Encode error: ' + (err?.message || 'Unknown'), 4000);
+        stopRecording();
       }
-      baseFrame.close();
-      recFrameIndex = targetIndex;
     }
 
     async function stopRecording() {
@@ -1157,20 +1157,24 @@
     }
 
     async function pickWebCodecsConfig(w, h) {
-      const codecs = ['avc1.42E01F', 'avc1.42001F', 'avc1.4d001F'];
-      for (const codec of codecs) {
-        const config = {
-          codec,
-          width: w,
-          height: h,
-          bitrate: 1_200_000,
-          framerate: REC_FPS,
-          avc: { format: 'avc' }
-        };
-        try {
-          const support = await VideoEncoder.isConfigSupported(config);
-          if (support.supported) return config;
-        } catch (_) {}
+      const codecs = ['avc1.42001f', 'avc1.42E01F', 'avc1.4d001f', 'avc1.64001f', 'avc1.42001e'];
+      const hwModes = ['no-preference', 'prefer-software'];
+      for (const hw of hwModes) {
+        for (const codec of codecs) {
+          const config = {
+            codec,
+            width: w,
+            height: h,
+            bitrate: 1_200_000,
+            framerate: REC_FPS,
+            hardwareAcceleration: hw,
+            avc: { format: 'avc' }
+          };
+          try {
+            const support = await VideoEncoder.isConfigSupported(config);
+            if (support.supported) return config;
+          } catch (_) {}
+        }
       }
       return null;
     }
@@ -1205,6 +1209,7 @@
             videoEncoder.configure(config);
             useWebCodecs = true;
             startRecTimerUI();
+            showToast('Recording HD MP4...', 2000);
             return;
           }
         } catch (_) {
@@ -1280,7 +1285,7 @@
 
         const saveFinal = (finalBlob) => {
           triggerDownload(finalBlob, `ar-video-${ts}.${ext}`);
-          showToast(isMp4 ? 'MP4 video saved!' : 'Video saved (.webm).', 4000);
+          showToast(isMp4 ? 'MP4 saved [MR]!' : 'Video saved (.webm) [MR].', 4000);
         };
 
         if (!isMp4 && typeof window.ysFixWebmDuration === 'function') {
@@ -1296,8 +1301,10 @@
         }
       };
 
-      mediaRecorder.start(500);
+      useWebCodecs = false;
+      mediaRecorder.start();
       startRecTimerUI();
+      showToast('Recording [MR]...', 2000);
     });
 
     // --- Animation Loop ---
