@@ -1,0 +1,1523 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Video &amp; PNG AR Studio</title>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/",
+        "mp4-muxer": "https://cdn.jsdelivr.net/npm/mp4-muxer@5.1.3/build/mp4-muxer.mjs"
+      }
+    }
+  </script>
+  <script src="https://cdn.jsdelivr.net/npm/fix-webm-duration@1.0.6/fix-webm-duration.js"></script>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: rgba(15, 23, 42, 0.86);
+      --border: rgba(255, 255, 255, 0.14);
+      --accent: #38bdf8;
+      --accent-2: #22c55e;
+      --sci: #00f0ff;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: var(--bg);
+      color: var(--text);
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      touch-action: none;
+    }
+
+    #camera-feed {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      z-index: 1;
+      display: none;
+      background: #000;
+    }
+
+    #camera-feed.active {
+      display: block;
+    }
+
+    #three-canvas {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 2;
+      display: block;
+      touch-action: none;
+    }
+
+    .top-bar {
+      position: fixed;
+      top: 10px;
+      left: 10px;
+      right: 10px;
+      z-index: 10;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      pointer-events: none;
+    }
+
+    .top-bar > * {
+      pointer-events: auto;
+    }
+
+    .badge {
+      background: var(--panel);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      border: 1px solid var(--border);
+      padding: 7px 12px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      max-width: 50vw;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .top-actions {
+      display: flex;
+      gap: 6px;
+    }
+
+    .btn {
+      appearance: none;
+      border: 1px solid var(--border);
+      background: var(--panel);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      color: var(--text);
+      padding: 8px 12px;
+      border-radius: 12px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      transition: transform 0.12s ease, background 0.15s ease, border-color 0.15s ease;
+    }
+
+    .btn:active {
+      transform: scale(0.96);
+    }
+
+    .btn:disabled {
+      opacity: 0.55;
+      pointer-events: none;
+    }
+
+    .btn-primary {
+      background: var(--accent);
+      color: #082f49;
+      border-color: transparent;
+    }
+
+    .btn-active {
+      background: var(--accent-2);
+      color: #052e16;
+      border-color: transparent;
+    }
+
+    .btn-sci {
+      border-color: rgba(0, 240, 255, 0.35);
+      color: #cffafe;
+    }
+
+    .btn-sci.active {
+      background: rgba(0, 240, 255, 0.22);
+      border-color: var(--sci);
+      color: #ffffff;
+      box-shadow: 0 0 12px rgba(0, 240, 255, 0.35);
+    }
+
+    .btn-recording {
+      background: #ef4444;
+      color: #fff;
+      border-color: transparent;
+      animation: pulse 1.2s infinite;
+    }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.7; }
+    }
+
+    #empty-state {
+      position: fixed;
+      inset: 0;
+      z-index: 5;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      text-align: center;
+      background: radial-gradient(circle at center, rgba(56, 189, 248, 0.12), transparent 65%);
+    }
+
+    #empty-state.hidden {
+      display: none;
+    }
+
+    .upload-card {
+      max-width: 390px;
+      width: 100%;
+      padding: 28px 22px;
+      border-radius: 20px;
+      background: #1e293b;
+      border: 2px dashed rgba(56, 189, 248, 0.5);
+    }
+
+    .upload-card h1 {
+      margin: 0 0 8px;
+      font-size: 20px;
+    }
+
+    .upload-card p {
+      margin: 0 0 18px;
+      font-size: 14px;
+      color: var(--muted);
+      line-height: 1.45;
+    }
+
+    .bottom-dock {
+      position: fixed;
+      bottom: 12px;
+      left: 10px;
+      right: 10px;
+      z-index: 10;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      align-items: center;
+      pointer-events: none;
+    }
+
+    .layers-bar {
+      pointer-events: auto;
+      display: none;
+      gap: 6px;
+      overflow-x: auto;
+      max-width: 560px;
+      width: 100%;
+      padding: 6px 10px;
+      background: var(--panel);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      scrollbar-width: none;
+    }
+
+    .layers-bar.visible {
+      display: flex;
+    }
+
+    .layers-bar::-webkit-scrollbar {
+      display: none;
+    }
+
+    .layer-chip {
+      appearance: none;
+      border: 1px solid var(--border);
+      background: rgba(255, 255, 255, 0.06);
+      color: var(--text);
+      padding: 5px 10px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+      white-space: nowrap;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .layer-chip.selected {
+      background: rgba(56, 189, 248, 0.25);
+      border-color: var(--accent);
+      color: #fff;
+    }
+
+    .controls-row {
+      pointer-events: auto;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 6px;
+      background: var(--panel);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid var(--border);
+      padding: 10px 12px;
+      border-radius: 18px;
+      max-width: 560px;
+      width: 100%;
+    }
+
+    .fx-panel {
+      display: none;
+    }
+
+    .fx-panel.open {
+      display: flex;
+    }
+
+    .slider-row {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .slider-row input[type="range"] {
+      flex: 1;
+      accent-color: var(--accent);
+    }
+
+    .slider-row input.sci-range {
+      accent-color: var(--sci);
+    }
+
+    #rec-badge {
+      display: none;
+      position: fixed;
+      top: 52px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 25;
+      background: rgba(220, 38, 38, 0.92);
+      color: #fff;
+      padding: 5px 12px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+      align-items: center;
+      gap: 6px;
+    }
+
+    #rec-badge.active {
+      display: inline-flex;
+    }
+
+    #flash-overlay {
+      position: fixed;
+      inset: 0;
+      background: #fff;
+      opacity: 0;
+      pointer-events: none;
+      z-index: 40;
+      transition: opacity 0.18s ease-out;
+    }
+
+    #flash-overlay.flash {
+      opacity: 0.75;
+    }
+
+    #status-toast {
+      position: fixed;
+      top: 54px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 20;
+      background: rgba(15, 23, 42, 0.95);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 8px 14px;
+      border-radius: 10px;
+      font-size: 12px;
+      display: none;
+      max-width: 90%;
+      text-align: center;
+    }
+
+    #file-input {
+      display: none;
+    }
+
+    .brand-watermark {
+      position: fixed;
+      top: 54px;
+      right: 12px;
+      z-index: 9;
+      pointer-events: none;
+      user-select: none;
+      font-size: 10px;
+      font-weight: 500;
+      letter-spacing: 0.4px;
+      color: rgba(255, 255, 255, 0.34);
+      text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+    }
+  </style>
+</head>
+<body>
+  <video id="camera-feed" autoplay playsinline muted></video>
+  <canvas id="three-canvas"></canvas>
+
+  <div class="top-bar">
+    <div class="badge" id="layer-badge">No video/PNG loaded</div>
+    <div class="top-actions">
+      <button class="btn btn-sci" id="fx-toggle-btn">Sci-Fi FX</button>
+      <button class="btn" id="reset-btn">Reset</button>
+    </div>
+  </div>
+
+  <div id="rec-badge">● REC <span id="rec-timer">00:00</span></div>
+  <div class="brand-watermark">presented by Ar.Naveed</div>
+  <div id="flash-overlay"></div>
+  <div id="status-toast"></div>
+
+  <div id="empty-state">
+    <div class="upload-card">
+      <h1>Video &amp; PNG AR Studio</h1>
+      <p>
+        Upload multiple <strong>MP4 / WebM videos</strong> or <strong>transparent PNGs</strong>, place them anywhere over your live camera, remove black/green backgrounds, apply Sci-Fi FX, and record smooth MP4s.
+      </p>
+      <button class="btn btn-primary" id="hero-upload-btn" style="width: 100%; justify-content: center; padding: 12px;">
+        Add Videos / PNGs
+      </button>
+    </div>
+  </div>
+
+  <div class="bottom-dock">
+    <!-- Selected Layer Chips -->
+    <div class="layers-bar" id="layers-bar"></div>
+
+    <!-- Sci-Fi FX & Layer Settings Drawer -->
+    <div class="controls-row fx-panel" id="fx-panel">
+      <div class="slider-row">
+        <span style="color: #67e8f9; font-weight: 600;">Laser Reveal</span>
+        <input type="range" class="sci-range" id="laser-slider" min="0" max="100" step="1" value="100" />
+        <span id="laser-val">100%</span>
+      </div>
+      <div class="slider-row">
+        <span style="color: #67e8f9; font-weight: 600;">Hologram</span>
+        <input type="range" class="sci-range" id="holo-slider" min="1" max="100" step="1" value="65" />
+        <span id="holo-val">65</span>
+      </div>
+      <div class="slider-row">
+        <span>Opacity</span>
+        <input type="range" id="opacity-slider" min="10" max="100" step="1" value="100" />
+        <span id="opacity-val">100%</span>
+      </div>
+      <div class="slider-row">
+        <span>BG Cut</span>
+        <input type="range" id="bg-cut-slider" min="5" max="90" step="1" value="35" />
+        <span id="bg-cut-val">35%</span>
+      </div>
+      <button class="btn btn-sci" id="edge-btn">Edge Glow</button>
+      <button class="btn btn-sci" id="blink-btn">Blink</button>
+      <button class="btn btn-sci" id="holo-btn">Hologram</button>
+      <button class="btn" id="play-btn">Pause</button>
+      <button class="btn" id="delete-btn" style="color: #fca5a5;">Delete</button>
+    </div>
+
+    <!-- Main Controls -->
+    <div class="controls-row">
+      <div class="slider-row">
+        <span>Scale</span>
+        <input type="range" id="scale-slider" min="0.15" max="3.5" step="0.05" value="1" />
+        <span id="scale-val">1.0x</span>
+      </div>
+      <button class="btn btn-primary" id="upload-btn">+ Video/PNG</button>
+      <button class="btn" id="cam-btn">Live Camera</button>
+      <button class="btn" id="bg-key-btn">Remove BG</button>
+      <button class="btn btn-active" id="mode-btn">Mode: Place</button>
+      <button class="btn" id="photo-btn">Photo</button>
+      <button class="btn" id="record-btn">Record MP4</button>
+    </div>
+  </div>
+
+  <input id="file-input" type="file" multiple accept="video/*,image/png,image/webp,image/gif" />
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import * as Mp4Muxer from 'mp4-muxer';
+
+    const canvas = document.getElementById('three-canvas');
+    const fileInput = document.getElementById('file-input');
+    const emptyState = document.getElementById('empty-state');
+    const layerBadge = document.getElementById('layer-badge');
+    const layersBar = document.getElementById('layers-bar');
+    const camFeed = document.getElementById('camera-feed');
+    const statusToast = document.getElementById('status-toast');
+
+    const scaleSlider = document.getElementById('scale-slider');
+    const scaleVal = document.getElementById('scale-val');
+    const laserSlider = document.getElementById('laser-slider');
+    const laserVal = document.getElementById('laser-val');
+    const holoSlider = document.getElementById('holo-slider');
+    const holoVal = document.getElementById('holo-val');
+    const opacitySlider = document.getElementById('opacity-slider');
+    const opacityVal = document.getElementById('opacity-val');
+    const bgCutSlider = document.getElementById('bg-cut-slider');
+    const bgCutVal = document.getElementById('bg-cut-val');
+
+    const fxToggleBtn = document.getElementById('fx-toggle-btn');
+    const fxPanel = document.getElementById('fx-panel');
+    const edgeBtn = document.getElementById('edge-btn');
+    const blinkBtn = document.getElementById('blink-btn');
+    const holoBtn = document.getElementById('holo-btn');
+    const bgKeyBtn = document.getElementById('bg-key-btn');
+    const playBtn = document.getElementById('play-btn');
+    const deleteBtn = document.getElementById('delete-btn');
+
+    const camBtn = document.getElementById('cam-btn');
+    const modeBtn = document.getElementById('mode-btn');
+    const resetBtn = document.getElementById('reset-btn');
+    const photoBtn = document.getElementById('photo-btn');
+    const recordBtn = document.getElementById('record-btn');
+    const recBadge = document.getElementById('rec-badge');
+    const recTimerEl = document.getElementById('rec-timer');
+    const flashOverlay = document.getElementById('flash-overlay');
+
+    let toastTimer = null;
+    function showToast(msg, duration = 2600) {
+      statusToast.textContent = msg;
+      statusToast.style.display = 'block';
+      if (toastTimer) clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => { statusToast.style.display = 'none'; }, duration);
+    }
+
+    // --- Three.js Scene Setup ---
+    const renderer = new THREE.WebGLRenderer({
+      canvas,
+      antialias: true,
+      alpha: true,
+      preserveDrawingBuffer: true,
+      powerPreference: 'high-performance'
+    });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.05, 100);
+    camera.position.set(0, 0, 4.0);
+
+    const controls = new OrbitControls(camera, canvas);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.08;
+    controls.enabled = false; // Default is Place/Drag mode
+
+    // --- Video / PNG Layers State ---
+    // Each layer: { id, name, type, mesh, material, texture, videoEl, url, aspect, scale, opacity, bgMode, playing, fxEdge, fxBlink, fxHolo, holoIntensity, laser }
+    const layers = [];
+    let selectedId = null;
+    let nextLayerId = 1;
+    let placeMode = true; // true = drag layers freely, false = 3D orbit tilt
+
+    const BG_MODES = ['Normal', 'No Black', 'No Green', 'No White', 'No Blue'];
+    function createLayerShaderMaterial(texture) {
+      return new THREE.ShaderMaterial({
+        transparent: true,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+        uniforms: {
+          uMap: { value: texture },
+          uTime: { value: 0 },
+          uOpacity: { value: 1.0 },
+          uBgMode: { value: 0 }, // 0=normal, 1=black, 2=green, 3=white, 4=blue
+          uBgCut: { value: 0.35 },
+          uLaser: { value: 1.0 }, // 0..1 reveal from bottom to top
+          uHolo: { value: 0.0 }, // 0..1 hologram mix
+          uHoloIntensity: { value: 0.65 },
+          uEdgeGlow: { value: 0.0 },
+          uBlink: { value: 1.0 },
+          uSelected: { value: 0.0 }
+        },
+        vertexShader: `
+          varying vec2 vUv;
+          void main() {
+            vUv = uv;
+            gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+          }
+        `,
+        fragmentShader: `
+          uniform sampler2D uMap;
+          uniform float uTime;
+          uniform float uOpacity;
+          uniform float uBgMode;
+          uniform float uBgCut;
+          uniform float uLaser;
+          uniform float uHolo;
+          uniform float uHoloIntensity;
+          uniform float uEdgeGlow;
+          uniform float uBlink;
+          uniform float uSelected;
+          varying vec2 vUv;
+
+          void main() {
+            if (vUv.y > uLaser) discard;
+
+            vec4 tex = texture2D(uMap, vUv);
+            vec3 col = tex.rgb;
+            float alpha = tex.a;
+
+            // GPU Chroma Key — works best when BG Cut slider is adjusted
+            float cut = clamp(uBgCut, 0.05, 0.98);
+
+            if (uBgMode > 0.5 && uBgMode < 1.5) {
+              // --- No Black ---
+              float luma = dot(col, vec3(0.299, 0.587, 0.114));
+              alpha *= smoothstep(cut * 0.20, cut * 0.90, luma);
+
+            } else if (uBgMode >= 1.5 && uBgMode < 2.5) {
+              // --- No Green (green screen) ---
+              float greenness = col.g - max(col.r, col.b);
+              float spill = smoothstep(cut * 0.15, cut * 0.70, greenness);
+              alpha *= 1.0 - spill;
+              col.g -= spill * col.g * 0.6; // green spill suppression
+
+            } else if (uBgMode >= 2.5 && uBgMode < 3.5) {
+              // --- No White ---
+              // Measure how "white" a pixel is: all channels high + low saturation
+              float minCh  = min(col.r, min(col.g, col.b));
+              float maxCh  = max(col.r, max(col.g, col.b));
+              float sat    = (maxCh - minCh) / max(maxCh, 0.001);  // 0=grey/white
+              float bright = dot(col, vec3(0.333));
+              // pixel is white if bright (>cut) AND low saturation
+              float whiteness = bright * (1.0 - sat);
+              float spill = smoothstep(1.0 - cut, 1.0 - cut * 0.35, whiteness);
+              alpha *= 1.0 - spill;
+
+            } else if (uBgMode >= 3.5) {
+              // --- No Blue (blue screen) ---
+              float blueness = col.b - max(col.r, col.g);
+              float spill = smoothstep(cut * 0.15, cut * 0.70, blueness);
+              alpha *= 1.0 - spill;
+              col.b -= spill * col.b * 0.6; // blue spill suppression
+            }
+
+            // Sci-Fi Hologram effect
+            if (uHolo > 0.5) {
+              float scan = 0.72 + 0.28 * sin(vUv.y * 120.0 - uTime * 9.0);
+              float flicker = 0.90 + 0.10 * sin(uTime * 18.0);
+              float luma = dot(col, vec3(0.299, 0.587, 0.114));
+              vec3 holoCol = mix(col, vec3(0.0, 0.94, 1.0) * (0.55 + luma * 0.9), uHoloIntensity);
+              col = holoCol * scan * flicker;
+              alpha *= (0.55 + 0.45 * (1.0 - uHoloIntensity * 0.4));
+            }
+
+            // Edge Glow border
+            float borderDist = min(min(vUv.x, 1.0 - vUv.x), min(vUv.y, 1.0 - vUv.y));
+            if (uEdgeGlow > 0.5) {
+              float rim = 1.0 - smoothstep(0.0, 0.04, borderDist);
+              col += vec3(0.0, 0.94, 1.0) * rim * 1.1;
+              alpha = max(alpha, rim * 0.8);
+            }
+
+            // Subtle laser scanline at reveal cutoff
+            if (uLaser < 0.999) {
+              float line = 1.0 - smoothstep(0.0, 0.025, abs(vUv.y - uLaser));
+              col += vec3(0.0, 0.95, 1.0) * line * 1.4;
+              alpha = max(alpha, line * 0.9);
+            }
+
+            // Faint selection outline when active (not shown in normal playback if unselected)
+            if (uSelected > 0.5) {
+              float sel = 1.0 - smoothstep(0.0, 0.012, borderDist);
+              col = mix(col, vec3(0.22, 0.74, 0.97), sel * 0.65);
+            }
+
+            alpha *= uOpacity * uBlink;
+            if (alpha < 0.01) discard;
+            gl_FragColor = vec4(col, alpha);
+          }
+        `
+      });
+    }
+
+    function getSelectedLayer() {
+      return layers.find((l) => l.id === selectedId) || null;
+    }
+
+    function syncUIForSelected() {
+      const layer = getSelectedLayer();
+      layersBar.classList.toggle('visible', layers.length > 0);
+      emptyState.classList.toggle('hidden', layers.length > 0);
+
+      // Update layer chips
+      layersBar.innerHTML = '';
+      layers.forEach((l, idx) => {
+        const chip = document.createElement('button');
+        chip.className = 'layer-chip' + (l.id === selectedId ? ' selected' : '');
+        chip.textContent = `${idx + 1}. ${l.name}`;
+        chip.addEventListener('click', () => selectLayer(l.id));
+        layersBar.appendChild(chip);
+      });
+
+      if (!layer) {
+        layerBadge.textContent = 'No video/PNG loaded';
+        return;
+      }
+
+      layerBadge.textContent = `${layers.length} layer${layers.length > 1 ? 's' : ''} • ${layer.name}`;
+      scaleSlider.value = String(layer.scale);
+      scaleVal.textContent = `${layer.scale.toFixed(1)}x`;
+      laserSlider.value = String(layer.laser);
+      laserVal.textContent = `${layer.laser}%`;
+      holoSlider.value = String(layer.holoIntensity);
+      holoVal.textContent = `${layer.holoIntensity}`;
+      opacitySlider.value = String(Math.round(layer.opacity * 100));
+      opacityVal.textContent = `${Math.round(layer.opacity * 100)}%`;
+      bgCutSlider.value = String(layer.bgCut);
+      bgCutVal.textContent = `${layer.bgCut}%`;
+
+      edgeBtn.classList.toggle('active', layer.fxEdge);
+      blinkBtn.classList.toggle('active', layer.fxBlink);
+      holoBtn.classList.toggle('active', layer.fxHolo);
+      bgKeyBtn.textContent = layer.bgMode === 0 ? 'Remove BG' : `BG: ${BG_MODES[layer.bgMode]}`;
+      bgKeyBtn.classList.toggle('active', layer.bgMode > 0);
+
+      playBtn.style.display = layer.type === 'video' ? 'inline-flex' : 'none';
+      playBtn.textContent = layer.playing ? 'Pause' : 'Play';
+    }
+
+    function selectLayer(id) {
+      selectedId = id;
+      layers.forEach((l) => {
+        l.material.uniforms.uSelected.value = (l.id === id && !recordingActive) ? 1.0 : 0.0;
+      });
+      syncUIForSelected();
+    }
+
+    function addMediaFile(file) {
+      const url = URL.createObjectURL(file);
+      const isVideo = file.type.startsWith('video/') || /\.(mp4|webm|mov|m4v)$/i.test(file.name);
+      const id = nextLayerId++;
+      const offsetSpread = (layers.length % 5 - 2) * 0.18;
+
+      if (isVideo) {
+        const video = document.createElement('video');
+        video.src = url;
+        video.loop = true;
+        video.muted = true;
+        video.playsInline = true;
+        video.crossOrigin = 'anonymous';
+
+        video.addEventListener('loadedmetadata', () => {
+          const aspect = (video.videoWidth && video.videoHeight)
+            ? video.videoWidth / video.videoHeight
+            : 16 / 9;
+          const tex = new THREE.VideoTexture(video);
+          tex.colorSpace = THREE.SRGBColorSpace;
+          tex.minFilter = THREE.LinearFilter;
+          tex.magFilter = THREE.LinearFilter;
+
+          const baseH = 1.6;
+          const geo = new THREE.PlaneGeometry(baseH * aspect, baseH);
+          const mat = createLayerShaderMaterial(tex);
+          const mesh = new THREE.Mesh(geo, mat);
+          mesh.position.set(offsetSpread, offsetSpread * 0.5, layers.length * 0.01);
+          scene.add(mesh);
+
+          const layer = {
+            id,
+            name: file.name,
+            type: 'video',
+            mesh,
+            material: mat,
+            texture: tex,
+            videoEl: video,
+            url,
+            scale: 1,
+            opacity: 1,
+            bgMode: 0,
+            bgCut: 35,
+            playing: true,
+            fxEdge: false,
+            fxBlink: false,
+            fxHolo: false,
+            holoIntensity: 65,
+            laser: 100
+          };
+          layers.push(layer);
+          video.play().catch(() => {});
+          selectLayer(id);
+          showToast(`Added ${file.name}! Drag to place anywhere.`);
+        }, { once: true });
+
+        video.addEventListener('error', () => {
+          URL.revokeObjectURL(url);
+          showToast(`Could not load ${file.name}.`);
+        }, { once: true });
+      } else {
+        const img = new Image();
+        img.onload = () => {
+          const aspect = (img.naturalWidth && img.naturalHeight)
+            ? img.naturalWidth / img.naturalHeight
+            : 1;
+          const tex = new THREE.Texture(img);
+          tex.colorSpace = THREE.SRGBColorSpace;
+          tex.needsUpdate = true;
+
+          const baseH = 1.6;
+          const geo = new THREE.PlaneGeometry(baseH * aspect, baseH);
+          const mat = createLayerShaderMaterial(tex);
+          const mesh = new THREE.Mesh(geo, mat);
+          mesh.position.set(offsetSpread, offsetSpread * 0.5, layers.length * 0.01);
+          scene.add(mesh);
+
+          const layer = {
+            id,
+            name: file.name,
+            type: 'image',
+            mesh,
+            material: mat,
+            texture: tex,
+            videoEl: null,
+            url,
+            scale: 1,
+            opacity: 1,
+            bgMode: 0,
+            bgCut: 35,
+            playing: false,
+            fxEdge: false,
+            fxBlink: false,
+            fxHolo: false,
+            holoIntensity: 65,
+            laser: 100
+          };
+          layers.push(layer);
+          selectLayer(id);
+          showToast(`Added ${file.name}! Drag to place anywhere.`);
+        };
+        img.onerror = () => {
+          URL.revokeObjectURL(url);
+          showToast(`Could not load ${file.name}.`);
+        };
+        img.src = url;
+      }
+    }
+
+    function removeLayer(id) {
+      const idx = layers.findIndex((l) => l.id === id);
+      if (idx === -1) return;
+      const [layer] = layers.splice(idx, 1);
+      scene.remove(layer.mesh);
+      layer.mesh.geometry.dispose();
+      layer.material.dispose();
+      layer.texture.dispose();
+      if (layer.videoEl) {
+        layer.videoEl.pause();
+        layer.videoEl.src = '';
+      }
+      URL.revokeObjectURL(layer.url);
+      selectLayer(layers.length ? layers[Math.max(0, idx - 1)].id : null);
+    }
+
+    // File Upload & Drag-Drop (supports multiple files)
+    document.getElementById('hero-upload-btn').addEventListener('click', () => fileInput.click());
+    document.getElementById('upload-btn').addEventListener('click', () => fileInput.click());
+    fileInput.addEventListener('change', (e) => {
+      Array.from(e.target.files || []).forEach(addMediaFile);
+      fileInput.value = '';
+    });
+    window.addEventListener('dragover', (e) => e.preventDefault());
+    window.addEventListener('drop', (e) => {
+      e.preventDefault();
+      Array.from(e.dataTransfer?.files || []).forEach(addMediaFile);
+    });
+
+    // --- Raycast Drag & Pinch Placement for Layers ---
+    const raycaster = new THREE.Raycaster();
+    const pointerNDC = new THREE.Vector2();
+    let draggingLayer = null;
+    const dragPlane = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0);
+    const dragOffset = new THREE.Vector3();
+    const intersectPt = new THREE.Vector3();
+    const activePointers = new Map();
+    let pinchStartDist = 0;
+    let pinchStartScale = 1;
+
+    function updateNDC(e) {
+      pointerNDC.x = (e.clientX / window.innerWidth) * 2 - 1;
+      pointerNDC.y = -(e.clientY / window.innerHeight) * 2 + 1;
+    }
+
+    canvas.addEventListener('pointerdown', (e) => {
+      activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+      if (activePointers.size === 2 && placeMode) {
+        const pts = Array.from(activePointers.values());
+        pinchStartDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+        const sel = getSelectedLayer();
+        pinchStartScale = sel ? sel.scale : 1;
+        draggingLayer = null;
+        return;
+      }
+
+      if (!placeMode || !layers.length) return;
+      updateNDC(e);
+      raycaster.setFromCamera(pointerNDC, camera);
+      const hits = raycaster.intersectObjects(layers.map((l) => l.mesh), false);
+      if (hits.length > 0) {
+        const hitMesh = hits[0].object;
+        const found = layers.find((l) => l.mesh === hitMesh);
+        if (found) {
+          selectLayer(found.id);
+          draggingLayer = found;
+          dragPlane.setFromNormalAndCoplanarPoint(
+            camera.getWorldDirection(new THREE.Vector3()).negate(),
+            found.mesh.position
+          );
+          if (raycaster.ray.intersectPlane(dragPlane, intersectPt)) {
+            dragOffset.copy(found.mesh.position).sub(intersectPt);
+          }
+        }
+      }
+    });
+
+    canvas.addEventListener('pointermove', (e) => {
+      if (activePointers.has(e.pointerId)) {
+        activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      }
+
+      if (activePointers.size === 2 && placeMode && pinchStartDist > 0) {
+        const sel = getSelectedLayer();
+        if (!sel) return;
+        const pts = Array.from(activePointers.values());
+        const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+        const nextScale = Math.min(3.5, Math.max(0.15, pinchStartScale * (dist / pinchStartDist)));
+        sel.scale = nextScale;
+        sel.mesh.scale.setScalar(nextScale);
+        scaleSlider.value = String(nextScale);
+        scaleVal.textContent = `${nextScale.toFixed(1)}x`;
+        return;
+      }
+
+      if (!placeMode || !draggingLayer) return;
+      updateNDC(e);
+      raycaster.setFromCamera(pointerNDC, camera);
+      if (raycaster.ray.intersectPlane(dragPlane, intersectPt)) {
+        draggingLayer.mesh.position.copy(intersectPt).add(dragOffset);
+      }
+    });
+
+    function clearPointer(e) {
+      activePointers.delete(e.pointerId);
+      if (activePointers.size < 2) pinchStartDist = 0;
+      draggingLayer = null;
+    }
+    canvas.addEventListener('pointerup', clearPointer);
+    canvas.addEventListener('pointercancel', clearPointer);
+
+    // --- Layer Controls & Sci-Fi FX ---
+    scaleSlider.addEventListener('input', (e) => {
+      const l = getSelectedLayer();
+      if (!l) return;
+      l.scale = parseFloat(e.target.value);
+      l.mesh.scale.setScalar(l.scale);
+      scaleVal.textContent = `${l.scale.toFixed(1)}x`;
+    });
+
+    laserSlider.addEventListener('input', (e) => {
+      const l = getSelectedLayer();
+      if (!l) return;
+      l.laser = parseInt(e.target.value, 10);
+      l.material.uniforms.uLaser.value = l.laser / 100;
+      laserVal.textContent = `${l.laser}%`;
+    });
+
+    holoSlider.addEventListener('input', (e) => {
+      const l = getSelectedLayer();
+      if (!l) return;
+      l.holoIntensity = parseInt(e.target.value, 10);
+      l.material.uniforms.uHoloIntensity.value = l.holoIntensity / 100;
+      holoVal.textContent = `${l.holoIntensity}`;
+      if (!l.fxHolo) {
+        l.fxHolo = true;
+        l.material.uniforms.uHolo.value = 1.0;
+        holoBtn.classList.add('active');
+      }
+    });
+
+    opacitySlider.addEventListener('input', (e) => {
+      const l = getSelectedLayer();
+      if (!l) return;
+      l.opacity = parseInt(e.target.value, 10) / 100;
+      l.material.uniforms.uOpacity.value = l.opacity;
+      opacityVal.textContent = `${Math.round(l.opacity * 100)}%`;
+    });
+
+    bgCutSlider.addEventListener('input', (e) => {
+      const l = getSelectedLayer();
+      if (!l) return;
+      l.bgCut = parseInt(e.target.value, 10);
+      l.material.uniforms.uBgCut.value = l.bgCut / 100;
+      bgCutVal.textContent = `${l.bgCut}%`;
+    });
+
+    fxToggleBtn.addEventListener('click', () => {
+      fxPanel.classList.toggle('open');
+      fxToggleBtn.classList.toggle('active', fxPanel.classList.contains('open'));
+    });
+
+    edgeBtn.addEventListener('click', () => {
+      const l = getSelectedLayer();
+      if (!l) return;
+      l.fxEdge = !l.fxEdge;
+      l.material.uniforms.uEdgeGlow.value = l.fxEdge ? 1.0 : 0.0;
+      edgeBtn.classList.toggle('active', l.fxEdge);
+    });
+
+    blinkBtn.addEventListener('click', () => {
+      const l = getSelectedLayer();
+      if (!l) return;
+      l.fxBlink = !l.fxBlink;
+      if (!l.fxBlink) l.material.uniforms.uBlink.value = 1.0;
+      blinkBtn.classList.toggle('active', l.fxBlink);
+    });
+
+    holoBtn.addEventListener('click', () => {
+      const l = getSelectedLayer();
+      if (!l) return;
+      l.fxHolo = !l.fxHolo;
+      l.material.uniforms.uHolo.value = l.fxHolo ? 1.0 : 0.0;
+      holoBtn.classList.toggle('active', l.fxHolo);
+    });
+
+    bgKeyBtn.addEventListener('click', () => {
+      const l = getSelectedLayer();
+      if (!l) return;
+      l.bgMode = (l.bgMode + 1) % BG_MODES.length;
+      l.material.uniforms.uBgMode.value = l.bgMode;
+      bgKeyBtn.textContent = l.bgMode === 0 ? 'Remove BG ▾' : `✂ ${BG_MODES[l.bgMode]}`;
+      bgKeyBtn.classList.toggle('active', l.bgMode > 0);
+      showToast(`Background: ${BG_MODES[l.bgMode]} — Adjust BG Cut slider for best result.`, 3000);
+    });
+
+    playBtn.addEventListener('click', () => {
+      const l = getSelectedLayer();
+      if (!l || !l.videoEl) return;
+      if (l.playing) {
+        l.videoEl.pause();
+        l.playing = false;
+      } else {
+        l.videoEl.play().catch(() => {});
+        l.playing = true;
+      }
+      playBtn.textContent = l.playing ? 'Pause' : 'Play';
+    });
+
+    deleteBtn.addEventListener('click', () => {
+      if (selectedId !== null) removeLayer(selectedId);
+    });
+
+    modeBtn.addEventListener('click', () => {
+      placeMode = !placeMode;
+      controls.enabled = !placeMode;
+      modeBtn.classList.toggle('btn-active', placeMode);
+      modeBtn.textContent = placeMode ? 'Mode: Place' : 'Mode: 3D Tilt';
+      showToast(placeMode ? 'Place Mode: Drag to move, pinch to resize.' : '3D Tilt Mode: Drag to tilt in 3D.');
+    });
+
+    resetBtn.addEventListener('click', () => {
+      controls.reset();
+      camera.position.set(0, 0, 4.0);
+      const l = getSelectedLayer();
+      if (l) {
+        l.mesh.position.set(0, 0, 0);
+        l.scale = 1;
+        l.mesh.scale.setScalar(1);
+        syncUIForSelected();
+      }
+      showToast('View & selected layer reset.');
+    });
+
+    // --- Live Camera ---
+    let cameraStream = null;
+    camBtn.addEventListener('click', async () => {
+      if (cameraStream) {
+        cameraStream.getTracks().forEach((t) => t.stop());
+        cameraStream = null;
+        camFeed.srcObject = null;
+        camFeed.classList.remove('active');
+        camBtn.classList.remove('btn-active');
+        camBtn.textContent = 'Live Camera';
+        return;
+      }
+
+      if (!navigator.mediaDevices?.getUserMedia) {
+        showToast('Camera API unavailable. HTTPS par open karein.');
+        return;
+      }
+
+      try {
+        cameraStream = await navigator.mediaDevices.getUserMedia({
+          video: {
+            facingMode: { ideal: 'environment' },
+            width: { ideal: 1280 },
+            height: { ideal: 720 },
+            frameRate: { ideal: 30 }
+          },
+          audio: false
+        });
+        camFeed.srcObject = cameraStream;
+        camFeed.classList.add('active');
+        camBtn.classList.add('btn-active');
+        camBtn.textContent = 'Stop Camera';
+        showToast('Camera active! Drag videos to place in AR.');
+      } catch (_) {
+        showToast('Camera permission denied or HTTPS required.');
+      }
+    });
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    // --- Photo & Smooth CFR MP4 Recording (WhatsApp/Instagram ready) ---
+    const compositeCanvas = document.createElement('canvas');
+    const compositeCtx = compositeCanvas.getContext('2d', { alpha: false });
+    let mediaRecorder = null;
+    let recordedChunks = [];
+    let recordingActive = false;
+    let recTimerInterval = null;
+    let recFrameInterval = null;
+    let recStartTime = 0;
+    let recAudioCtx = null;
+    let recOsc = null;
+
+    const REC_FPS = 20;
+    const REC_FRAME_US = Math.round(1_000_000 / REC_FPS);
+    let useWebCodecs = false;
+    let mp4Muxer = null;
+    let videoEncoder = null;
+    let recPerfStart = 0;
+    let recFrameIndex = 0;
+
+    function drawCompositeFrame(forVideo = false) {
+      let dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+      let w = Math.floor(window.innerWidth * dpr);
+      let h = Math.floor(window.innerHeight * dpr);
+
+      if (forVideo) {
+        const maxSide = Math.max(window.innerWidth, window.innerHeight);
+        const scale = maxSide > 480 ? 480 / maxSide : 1;
+        w = Math.max(16, Math.round((window.innerWidth * scale) / 16) * 16);
+        h = Math.max(16, Math.round((window.innerHeight * scale) / 16) * 16);
+      }
+
+      if (compositeCanvas.width !== w || compositeCanvas.height !== h) {
+        compositeCanvas.width = w;
+        compositeCanvas.height = h;
+      }
+
+      if (cameraStream && camFeed.readyState >= 2 && camFeed.videoWidth > 0) {
+        const vw = camFeed.videoWidth;
+        const vh = camFeed.videoHeight;
+        const canvasRatio = w / h;
+        const videoRatio = vw / vh;
+        let sx = 0, sy = 0, sw = vw, sh = vh;
+        if (videoRatio > canvasRatio) {
+          sw = vh * canvasRatio;
+          sx = (vw - sw) / 2;
+        } else {
+          sh = vw / canvasRatio;
+          sy = (vh - sh) / 2;
+        }
+        compositeCtx.drawImage(camFeed, sx, sy, sw, sh, 0, 0, w, h);
+      } else {
+        compositeCtx.fillStyle = '#0f172a';
+        compositeCtx.fillRect(0, 0, w, h);
+      }
+
+      compositeCtx.drawImage(canvas, 0, 0, canvas.width, canvas.height, 0, 0, w, h);
+
+      // Subtle corner signature watermark
+      const wmFontSize = Math.max(10, Math.round(Math.min(w, h) * 0.026));
+      const wmPad = Math.max(8, Math.round(Math.min(w, h) * 0.025));
+      compositeCtx.save();
+      compositeCtx.font = `500 ${wmFontSize}px system-ui, -apple-system, sans-serif`;
+      compositeCtx.textAlign = 'right';
+      compositeCtx.textBaseline = 'top';
+      compositeCtx.fillStyle = 'rgba(255, 255, 255, 0.36)';
+      compositeCtx.shadowColor = 'rgba(0, 0, 0, 0.35)';
+      compositeCtx.shadowBlur = 2;
+      compositeCtx.fillText('presented by Ar.Naveed', w - wmPad, wmPad);
+      compositeCtx.restore();
+    }
+
+    function triggerDownload(blob, filename) {
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+    }
+
+    photoBtn.addEventListener('click', () => {
+      if (!layers.length) {
+        showToast('Pehle koi video ya PNG upload karein.');
+        return;
+      }
+      // Hide selection border for clean photo
+      layers.forEach((l) => { l.material.uniforms.uSelected.value = 0.0; });
+      renderer.render(scene, camera);
+      drawCompositeFrame(false);
+      selectLayer(selectedId);
+
+      flashOverlay.classList.add('flash');
+      setTimeout(() => flashOverlay.classList.remove('flash'), 180);
+
+      compositeCanvas.toBlob((blob) => {
+        if (!blob) return showToast('Photo capture failed.');
+        const ts = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+        triggerDownload(blob, `ar-video-photo-${ts}.png`);
+        showToast('Photo saved!');
+      }, 'image/png');
+    });
+
+    function pickVideoMimeType(hasAudio = false) {
+      const types = hasAudio
+        ? [
+            'video/mp4;codecs=avc1.42E01E,mp4a.40.2',
+            'video/mp4;codecs=avc1,mp4a.40.2',
+            'video/mp4',
+            'video/webm;codecs=vp8,opus',
+            'video/webm'
+          ]
+        : [
+            'video/mp4;codecs=avc1.42E01E',
+            'video/mp4',
+            'video/webm;codecs=vp8',
+            'video/webm'
+          ];
+      return types.find((t) => window.MediaRecorder && MediaRecorder.isTypeSupported(t)) || '';
+    }
+
+    function encodeVideoTick(isFinal = false) {
+      if (!recordingActive && !isFinal) return;
+      if (!useWebCodecs || !videoEncoder || videoEncoder.state !== 'configured') return;
+      if (!isFinal && videoEncoder.encodeQueueSize > 12) return;
+
+      const elapsedMs = performance.now() - recPerfStart;
+      const targetIndex = Math.floor((elapsedMs / 1000) * REC_FPS) + (isFinal ? 0 : 1);
+      if (targetIndex <= recFrameIndex) return;
+
+      drawCompositeFrame(true);
+      try {
+        const baseFrame = new VideoFrame(compositeCanvas, {
+          timestamp: recFrameIndex * REC_FRAME_US,
+          duration: REC_FRAME_US
+        });
+        for (let i = recFrameIndex; i < targetIndex; i++) {
+          let f;
+          try {
+            f = (i === recFrameIndex)
+              ? baseFrame
+              : new VideoFrame(baseFrame, { timestamp: i * REC_FRAME_US, duration: REC_FRAME_US });
+          } catch (_) {
+            f = new VideoFrame(compositeCanvas, { timestamp: i * REC_FRAME_US, duration: REC_FRAME_US });
+          }
+          videoEncoder.encode(f, { keyFrame: i % REC_FPS === 0 });
+          if (f !== baseFrame) f.close();
+        }
+        baseFrame.close();
+        recFrameIndex = targetIndex;
+      } catch (err) {
+        showToast('Encode error: ' + (err?.message || 'Unknown'), 4000);
+        stopRecording();
+      }
+    }
+
+    async function stopRecording() {
+      if (!recordingActive) return;
+      recordingActive = false;
+      if (recTimerInterval) clearInterval(recTimerInterval);
+      recTimerInterval = null;
+      if (recFrameInterval) clearInterval(recFrameInterval);
+      recFrameInterval = null;
+      recBadge.classList.remove('active');
+      recordBtn.classList.remove('btn-recording');
+      recordBtn.textContent = 'Record MP4';
+
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      selectLayer(selectedId);
+
+      if (useWebCodecs && videoEncoder && mp4Muxer) {
+        encodeVideoTick(true);
+        useWebCodecs = false;
+        recordBtn.disabled = true;
+        const actualSecs = Math.round(recFrameIndex / REC_FPS);
+        showToast(`Saving ${actualSecs}s MP4 video...`, 3000);
+        try {
+          await videoEncoder.flush();
+          videoEncoder.close();
+          mp4Muxer.finalize();
+          const blob = new Blob([mp4Muxer.target.buffer], { type: 'video/mp4' });
+          const ts = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+          triggerDownload(blob, `ar-video-${ts}.mp4`);
+          showToast(`${actualSecs}s MP4 saved!`, 4000);
+        } catch (err) {
+          showToast('MP4 save error: ' + (err?.message || 'Unknown'), 4000);
+        } finally {
+          videoEncoder = null;
+          mp4Muxer = null;
+          recordBtn.disabled = false;
+        }
+        return;
+      }
+
+      if (mediaRecorder && mediaRecorder.state !== 'inactive') {
+        mediaRecorder.stop();
+      }
+      if (recOsc) {
+        try { recOsc.stop(); } catch (_) {}
+        recOsc = null;
+      }
+      if (recAudioCtx) {
+        try { recAudioCtx.close(); } catch (_) {}
+        recAudioCtx = null;
+      }
+    }
+
+    function startRecTimerUI() {
+      recordingActive = true;
+      recStartTime = Date.now();
+      recPerfStart = performance.now();
+      recFrameIndex = 0;
+      recTimerEl.textContent = '00:00';
+      recBadge.classList.add('active');
+      recordBtn.classList.add('btn-recording');
+      recordBtn.textContent = 'Stop Rec';
+
+      // Hide selection border while recording
+      layers.forEach((l) => { l.material.uniforms.uSelected.value = 0.0; });
+
+      renderer.setPixelRatio(1);
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.render(scene, camera);
+
+      if (useWebCodecs) encodeVideoTick(false);
+      if (recFrameInterval) clearInterval(recFrameInterval);
+      recFrameInterval = setInterval(() => {
+        if (recordingActive && !useWebCodecs) drawCompositeFrame(true);
+      }, 1000 / REC_FPS);
+
+      recTimerInterval = setInterval(() => {
+        const secs = Math.floor((Date.now() - recStartTime) / 1000);
+        const mm = String(Math.floor(secs / 60)).padStart(2, '0');
+        const ss = String(secs % 60).padStart(2, '0');
+        recTimerEl.textContent = `${mm}:${ss}`;
+      }, 500);
+    }
+
+    async function pickWebCodecsConfig(w, h) {
+      const codecs = ['avc1.42001f', 'avc1.42E01F', 'avc1.4d001f', 'avc1.64001f', 'avc1.42001e'];
+      const hwModes = ['prefer-hardware', 'no-preference', 'prefer-software'];
+      const latencies = ['realtime', undefined];
+      for (const hw of hwModes) {
+        for (const latencyMode of latencies) {
+          for (const codec of codecs) {
+            const config = {
+              codec,
+              width: w,
+              height: h,
+              bitrate: 1_200_000,
+              framerate: REC_FPS,
+              hardwareAcceleration: hw,
+              avc: { format: 'avc' }
+            };
+            if (latencyMode) config.latencyMode = latencyMode;
+            try {
+              const support = await VideoEncoder.isConfigSupported(config);
+              if (support.supported) return config;
+            } catch (_) {}
+          }
+        }
+      }
+      return null;
+    }
+
+    recordBtn.addEventListener('click', async () => {
+      if (!layers.length) {
+        showToast('Pehle koi video ya PNG upload karein.');
+        return;
+      }
+      if (recordingActive) return stopRecording();
+
+      renderer.render(scene, camera);
+      drawCompositeFrame(true);
+      const w = compositeCanvas.width;
+      const h = compositeCanvas.height;
+
+      if (typeof VideoEncoder !== 'undefined' && typeof VideoFrame !== 'undefined') {
+        try {
+          const config = await pickWebCodecsConfig(w, h);
+          if (config) {
+            mp4Muxer = new Mp4Muxer.Muxer({
+              target: new Mp4Muxer.ArrayBufferTarget(),
+              video: { codec: 'avc', width: w, height: h },
+              fastStart: 'in-memory',
+              firstTimestampBehavior: 'offset'
+            });
+            videoEncoder = new VideoEncoder({
+              output: (chunk, meta) => mp4Muxer.addVideoChunk(chunk, meta),
+              error: () => { stopRecording(); }
+            });
+            videoEncoder.configure(config);
+            useWebCodecs = true;
+            startRecTimerUI();
+            showToast('Recording HD MP4...', 2000);
+            return;
+          }
+        } catch (_) {
+          useWebCodecs = false;
+          videoEncoder = null;
+          mp4Muxer = null;
+        }
+      }
+
+      if (!window.MediaRecorder || !compositeCanvas.captureStream) {
+        showToast('Video recording supported nahi hai.');
+        return;
+      }
+
+      const videoStream = compositeCanvas.captureStream(REC_FPS);
+      const tracks = [...videoStream.getVideoTracks()];
+      let hasAudio = false;
+
+      try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (AudioCtx) {
+          recAudioCtx = new AudioCtx();
+          const dest = recAudioCtx.createMediaStreamDestination();
+          recOsc = recAudioCtx.createOscillator();
+          const gain = recAudioCtx.createGain();
+          gain.gain.value = 0;
+          recOsc.connect(gain);
+          gain.connect(dest);
+          recOsc.start();
+          const audioTrack = dest.stream.getAudioTracks()[0];
+          if (audioTrack) {
+            tracks.push(audioTrack);
+            hasAudio = true;
+          }
+        }
+      } catch (_) {}
+
+      const stream = new MediaStream(tracks);
+      const mimeType = pickVideoMimeType(hasAudio);
+      recordedChunks = [];
+
+      try {
+        const options = mimeType
+          ? { mimeType, videoBitsPerSecond: 2000000 }
+          : { videoBitsPerSecond: 2000000 };
+        mediaRecorder = new MediaRecorder(stream, options);
+      } catch (_) {
+        try {
+          mediaRecorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+        } catch (__) {
+          showToast('Recording start nahi ho saki.');
+          return;
+        }
+      }
+
+      mediaRecorder.ondataavailable = (e) => {
+        if (e.data && e.data.size > 0) recordedChunks.push(e.data);
+      };
+
+      mediaRecorder.onerror = () => {
+        stopRecording();
+        showToast('Recording error occurred.');
+      };
+
+      mediaRecorder.onstop = () => {
+        const durationMs = Math.max(1000, Date.now() - recStartTime);
+        const usedType = mediaRecorder.mimeType || mimeType || 'video/webm';
+        const isMp4 = usedType.includes('mp4');
+        const ext = isMp4 ? 'mp4' : 'webm';
+        const rawBlob = new Blob(recordedChunks, { type: usedType });
+        const ts = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+
+        const saveFinal = (finalBlob) => {
+          triggerDownload(finalBlob, `ar-video-${ts}.${ext}`);
+          showToast(isMp4 ? 'MP4 saved [MR]!' : 'Video saved (.webm) [MR].', 4000);
+        };
+
+        if (!isMp4 && typeof window.ysFixWebmDuration === 'function') {
+          try {
+            window.ysFixWebmDuration(rawBlob, durationMs, (fixedBlob) => {
+              saveFinal(fixedBlob || rawBlob);
+            }, { logger: false });
+          } catch (_) {
+            saveFinal(rawBlob);
+          }
+        } else {
+          saveFinal(rawBlob);
+        }
+      };
+
+      useWebCodecs = false;
+      mediaRecorder.start();
+      startRecTimerUI();
+      showToast('Recording [MR]...', 2000);
+    });
+
+    // --- Animation Loop ---
+    const clock = new THREE.Clock();
+    function animate() {
+      requestAnimationFrame(animate);
+      const t = clock.getElapsedTime();
+
+      controls.update();
+
+      layers.forEach((l) => {
+        l.material.uniforms.uTime.value = t;
+        if (l.fxBlink) {
+          l.material.uniforms.uBlink.value = 0.25 + 0.75 * (0.5 + 0.5 * Math.sin(t * 6.0));
+        }
+      });
+
+      renderer.render(scene, camera);
+
+      if (recordingActive && useWebCodecs) {
+        const nowMs = performance.now() - recPerfStart;
+        const targetIndex = Math.floor((nowMs / 1000) * REC_FPS) + 1;
+        if (targetIndex > recFrameIndex) {
+          encodeVideoTick(false);
+        }
+      }
+    }
+    animate();
+  </script>
+</body>
+</html>
