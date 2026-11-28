@@ -292,6 +292,20 @@
     #file-input {
       display: none;
     }
+
+    .brand-watermark {
+      position: fixed;
+      top: 54px;
+      right: 12px;
+      z-index: 9;
+      pointer-events: none;
+      user-select: none;
+      font-size: 10px;
+      font-weight: 500;
+      letter-spacing: 0.4px;
+      color: rgba(255, 255, 255, 0.34);
+      text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+    }
   </style>
 </head>
 <body>
@@ -307,6 +321,7 @@
   </div>
 
   <div id="rec-badge">● REC <span id="rec-timer">00:00</span></div>
+  <div class="brand-watermark">presented by Ar.Naveed</div>
   <div id="flash-overlay"></div>
   <div id="status-toast"></div>
 
@@ -1004,6 +1019,19 @@
       }
 
       compositeCtx.drawImage(canvas, 0, 0, canvas.width, canvas.height, offsetX * dpr, offsetY * dpr, w, h);
+
+      // Subtle corner signature watermark on captured photos & videos
+      const wmFontSize = Math.max(10, Math.round(Math.min(w, h) * 0.026));
+      const wmPad = Math.max(8, Math.round(Math.min(w, h) * 0.025));
+      compositeCtx.save();
+      compositeCtx.font = `500 ${wmFontSize}px system-ui, -apple-system, sans-serif`;
+      compositeCtx.textAlign = 'right';
+      compositeCtx.textBaseline = 'top';
+      compositeCtx.fillStyle = 'rgba(255, 255, 255, 0.36)';
+      compositeCtx.shadowColor = 'rgba(0, 0, 0, 0.35)';
+      compositeCtx.shadowBlur = 2;
+      compositeCtx.fillText('presented by Ar.Naveed', w - wmPad, wmPad);
+      compositeCtx.restore();
     }
 
     function triggerDownload(blob, filename) {
