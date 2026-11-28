@@ -430,7 +430,7 @@
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.15;
     renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.type = THREE.PCFShadowMap;
 
     const scene = new THREE.Scene();
 
@@ -457,7 +457,7 @@
     const dirLight = new THREE.DirectionalLight(0xffffff, 2.2);
     dirLight.position.set(3, 6, 4);
     dirLight.castShadow = true;
-    dirLight.shadow.mapSize.set(1024, 1024);
+    dirLight.shadow.mapSize.set(512, 512);
     dirLight.shadow.camera.near = 0.5;
     dirLight.shadow.camera.far = 20;
     dirLight.shadow.camera.left = -3;
@@ -925,7 +925,12 @@
 
       try {
         cameraStream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: { ideal: 'environment' } },
+          video: {
+            facingMode: { ideal: 'environment' },
+            width: { ideal: 1280 },
+            height: { ideal: 720 },
+            frameRate: { ideal: 30 }
+          },
           audio: false
         });
         camFeed.srcObject = cameraStream;
@@ -967,7 +972,7 @@
 
       if (forVideo) {
         const maxSide = Math.max(window.innerWidth, window.innerHeight);
-        const scale = maxSide > 540 ? 540 / maxSide : 1;
+        const scale = maxSide > 480 ? 480 / maxSide : 1;
         // H.264 / VP8 requires even width and height
         w = Math.floor(window.innerWidth * scale) & ~1;
         h = Math.floor(window.innerHeight * scale) & ~1;
@@ -1171,23 +1176,26 @@
 
     async function pickWebCodecsConfig(w, h) {
       const codecs = ['avc1.42001f', 'avc1.42E01F', 'avc1.4d001f', 'avc1.64001f', 'avc1.42001e'];
-      const hwModes = ['no-preference', 'prefer-software'];
+      const hwModes = ['prefer-hardware', 'no-preference', 'prefer-software'];
+      const latencies = ['realtime', undefined];
       for (const hw of hwModes) {
-        for (const codec of codecs) {
-          const config = {
-            codec,
-            width: w,
-            height: h,
-            bitrate: 1_200_000,
-            framerate: REC_FPS,
-            latencyMode: 'realtime',
-            hardwareAcceleration: hw,
-            avc: { format: 'avc' }
-          };
-          try {
-            const support = await VideoEncoder.isConfigSupported(config);
-            if (support.supported) return config;
-          } catch (_) {}
+        for (const latencyMode of latencies) {
+          for (const codec of codecs) {
+            const config = {
+              codec,
+              width: w,
+              height: h,
+              bitrate: 1_200_000,
+              framerate: REC_FPS,
+              hardwareAcceleration: hw,
+              avc: { format: 'avc' }
+            };
+            if (latencyMode) config.latencyMode = latencyMode;
+            try {
+              const support = await VideoEncoder.isConfigSupported(config);
+              if (support.supported) return config;
+            } catch (_) {}
+          }
         }
       }
       return null;
