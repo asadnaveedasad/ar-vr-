@@ -951,7 +951,7 @@
     let recOsc = null;
 
     // WebCodecs + mp4-muxer state (CFR H.264 MP4 with fastStart)
-    const REC_FPS = 20;
+    const REC_FPS = 15;
     const REC_FRAME_US = Math.round(1_000_000 / REC_FPS);
     let useWebCodecs = false;
     let mp4Muxer = null;
@@ -966,7 +966,7 @@
 
       if (forVideo) {
         const maxSide = Math.max(window.innerWidth, window.innerHeight);
-        const scale = maxSide > 720 ? 720 / maxSide : 1;
+        const scale = maxSide > 540 ? 540 / maxSide : 1;
         // H.264 / VP8 requires even width and height
         w = Math.floor(window.innerWidth * scale) & ~1;
         h = Math.floor(window.innerHeight * scale) & ~1;
@@ -1051,28 +1051,34 @@
       return types.find((t) => window.MediaRecorder && MediaRecorder.isTypeSupported(t)) || '';
     }
 
-    function encodeVideoTick() {
-      if (!recordingActive) return;
+    function encodeVideoTick(isFinal = false) {
+      if (!recordingActive && !isFinal) return;
       drawCompositeFrame(true);
       if (!useWebCodecs || !videoEncoder || videoEncoder.state !== 'configured') return;
-      if (videoEncoder.encodeQueueSize > 8) return;
+      if (!isFinal && videoEncoder.encodeQueueSize > 12) return;
 
       const elapsedMs = performance.now() - recPerfStart;
-      const targetIndex = Math.max(recFrameIndex + 1, Math.floor((elapsedMs / 1000) * REC_FPS));
-      const maxCatchup = Math.min(targetIndex, recFrameIndex + 3);
+      const targetIndex = Math.max(recFrameIndex + (isFinal ? 0 : 1), Math.floor((elapsedMs / 1000) * REC_FPS));
+      if (targetIndex <= recFrameIndex) return;
 
-      while (recFrameIndex < maxCatchup) {
-        const frame = new VideoFrame(compositeCanvas, {
-          timestamp: recFrameIndex * REC_FRAME_US,
+      const baseFrame = new VideoFrame(compositeCanvas, {
+        timestamp: recFrameIndex * REC_FRAME_US,
+        duration: REC_FRAME_US
+      });
+      for (let i = recFrameIndex; i < targetIndex; i++) {
+        const f = new VideoFrame(baseFrame, {
+          timestamp: i * REC_FRAME_US,
           duration: REC_FRAME_US
         });
-        videoEncoder.encode(frame, { keyFrame: recFrameIndex % REC_FPS === 0 });
-        frame.close();
-        recFrameIndex++;
+        videoEncoder.encode(f, { keyFrame: i % REC_FPS === 0 });
+        f.close();
       }
+      baseFrame.close();
+      recFrameIndex = targetIndex;
     }
 
     async function stopRecording() {
+      if (!recordingActive) return;
       recordingActive = false;
       if (recTimerInterval) clearInterval(recTimerInterval);
       recTimerInterval = null;
@@ -1082,10 +1088,16 @@
       recordBtn.classList.remove('btn-recording');
       recordBtn.textContent = 'Record MP4';
 
+      // Restore display pixel ratio
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      renderer.setSize(window.innerWidth, window.innerHeight);
+
       if (useWebCodecs && videoEncoder && mp4Muxer) {
+        encodeVideoTick(true);
         useWebCodecs = false;
         recordBtn.disabled = true;
-        showToast('Saving MP4 video...', 3000);
+        const actualSecs = Math.round(recFrameIndex / REC_FPS);
+        showToast(`Saving ${actualSecs}s MP4 video...`, 3000);
         try {
           await videoEncoder.flush();
           videoEncoder.close();
@@ -1093,7 +1105,7 @@
           const blob = new Blob([mp4Muxer.target.buffer], { type: 'video/mp4' });
           const ts = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
           triggerDownload(blob, `ar-video-${ts}.mp4`);
-          showToast('MP4 video saved!', 4000);
+          showToast(`${actualSecs}s MP4 saved!`, 4000);
         } catch (err) {
           showToast('MP4 save error: ' + (err?.message || 'Unknown'), 4000);
         } finally {
@@ -1127,9 +1139,14 @@
       recordBtn.classList.add('btn-recording');
       recordBtn.textContent = 'Stop Rec';
 
+      // Lower WebGL pixel ratio during recording for smooth mobile frame rate
+      renderer.setPixelRatio(1);
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.render(scene, camera);
+
       if (useWebCodecs) encodeVideoTick();
       if (recFrameInterval) clearInterval(recFrameInterval);
-      recFrameInterval = setInterval(encodeVideoTick, 1000 / REC_FPS);
+      recFrameInterval = setInterval(() => encodeVideoTick(false), 1000 / REC_FPS);
 
       recTimerInterval = setInterval(() => {
         const secs = Math.floor((Date.now() - recStartTime) / 1000);
@@ -1146,7 +1163,7 @@
           codec,
           width: w,
           height: h,
-          bitrate: 1_800_000,
+          bitrate: 1_200_000,
           framerate: REC_FPS,
           avc: { format: 'avc' }
         };
@@ -1202,7 +1219,7 @@
         return;
       }
 
-      const videoStream = compositeCanvas.captureStream(24);
+      const videoStream = compositeCanvas.captureStream(REC_FPS);
       const tracks = [...videoStream.getVideoTracks()];
       let hasAudio = false;
 
