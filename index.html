@@ -957,7 +957,7 @@
     let recOsc = null;
 
     // WebCodecs + mp4-muxer state (CFR H.264 MP4 with fastStart)
-    const REC_FPS = 24;
+    const REC_FPS = 20;
     const REC_FRAME_US = Math.round(1_000_000 / REC_FPS);
     let useWebCodecs = false;
     let mp4Muxer = null;
@@ -966,16 +966,16 @@
     let recFrameIndex = 0;
 
     function drawCompositeFrame(forVideo = false) {
-      let dpr = Math.min(window.devicePixelRatio || 1, 2);
+      let dpr = Math.min(window.devicePixelRatio || 1, 1.5);
       let w = Math.floor(window.innerWidth * dpr);
       let h = Math.floor(window.innerHeight * dpr);
 
       if (forVideo) {
         const maxSide = Math.max(window.innerWidth, window.innerHeight);
         const scale = maxSide > 480 ? 480 / maxSide : 1;
-        // H.264 / VP8 requires even width and height
-        w = Math.floor(window.innerWidth * scale) & ~1;
-        h = Math.floor(window.innerHeight * scale) & ~1;
+        // Align to 16px macroblocks so mobile hardware H.264 encoders accept it
+        w = Math.max(16, Math.round((window.innerWidth * scale) / 16) * 16);
+        h = Math.max(16, Math.round((window.innerHeight * scale) / 16) * 16);
         dpr = scale;
       }
 
@@ -1059,14 +1059,14 @@
 
     function encodeVideoTick(isFinal = false) {
       if (!recordingActive && !isFinal) return;
-      drawCompositeFrame(true);
       if (!useWebCodecs || !videoEncoder || videoEncoder.state !== 'configured') return;
       if (!isFinal && videoEncoder.encodeQueueSize > 12) return;
 
       const elapsedMs = performance.now() - recPerfStart;
-      const targetIndex = Math.max(recFrameIndex + (isFinal ? 0 : 1), Math.floor((elapsedMs / 1000) * REC_FPS));
+      const targetIndex = Math.floor((elapsedMs / 1000) * REC_FPS) + (isFinal ? 0 : 1);
       if (targetIndex <= recFrameIndex) return;
 
+      drawCompositeFrame(true);
       try {
         const baseFrame = new VideoFrame(compositeCanvas, {
           timestamp: recFrameIndex * REC_FRAME_US,
@@ -1361,7 +1361,8 @@
 
       if (recordingActive && useWebCodecs) {
         const nowMs = performance.now() - recPerfStart;
-        if (nowMs >= recFrameIndex * (1000 / REC_FPS)) {
+        const targetIndex = Math.floor((nowMs / 1000) * REC_FPS) + 1;
+        if (targetIndex > recFrameIndex) {
           encodeVideoTick(false);
         }
       }
