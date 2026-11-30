@@ -1,0 +1,886 @@
+<!DOCTYPE html>
+<html lang="ur" dir="ltr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="theme-color" content="#07070b">
+  <link rel="manifest" href="./manifest.json">
+  <title>AURA 3D — Mobile AR & VR Studio</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <style>
+    :root {
+      --theme-hue: 275;
+      --theme-sat: 92%;
+      --theme-light: 65%;
+      --glow-color: hsla(var(--theme-hue), var(--theme-sat), var(--theme-light), 0.9);
+      --glow-soft: hsla(var(--theme-hue), var(--theme-sat), var(--theme-light), 0.4);
+      --glass-opacity: 0.28;
+      --glass-blur: 32px;
+      --stage-scale: 1;
+      --rot-x: 10deg;
+      --rot-y: -8deg;
+      --rot-z: 0deg;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #050508;
+      color: #fff;
+      font-family: 'Outfit', sans-serif;
+      touch-action: none;
+    }
+
+    /* Live AR Camera Passthrough Feed */
+    #ar-camera-video {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      z-index: 0;
+      display: none;
+      background: #000;
+    }
+
+    body.mode-ar #ar-camera-video {
+      display: block;
+    }
+
+    /* Studio Ambient Background (hidden in AR Camera mode) */
+    .studio-bg {
+      position: fixed;
+      inset: 0;
+      background: radial-gradient(circle at 50% 35%, #1d1936 0%, #0b0a14 55%, #040407 100%);
+      z-index: 0;
+      transition: opacity 0.35s ease;
+      pointer-events: none;
+    }
+
+    body.mode-ar .studio-bg {
+      opacity: 0;
+    }
+
+    /* Top Mobile Mode Switcher */
+    .mobile-topbar {
+      position: fixed;
+      top: max(12px, env(safe-area-inset-top));
+      left: 12px;
+      right: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      z-index: 50;
+      pointer-events: none;
+    }
+
+    .mobile-topbar > * {
+      pointer-events: auto;
+    }
+
+    .mode-pill-group {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      background: rgba(12, 12, 22, 0.72);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      border: 1px solid rgba(255, 255, 255, 0.24);
+      border-radius: 9999px;
+      padding: 4px;
+      box-shadow: 0 8px 28px rgba(0, 0, 0, 0.5);
+    }
+
+    .mode-btn {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      border: none;
+      background: transparent;
+      color: rgba(255, 255, 255, 0.78);
+      font-family: inherit;
+      font-size: 0.76rem;
+      font-weight: 600;
+      padding: 7px 12px;
+      border-radius: 9999px;
+      cursor: pointer;
+      transition: all 0.2s ease;
+    }
+
+    .mode-btn.active {
+      background: var(--glow-color);
+      color: #fff;
+      box-shadow: 0 0 18px var(--glow-soft);
+    }
+
+    .icon-pill-btn {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      height: 36px;
+      padding: 0 12px;
+      border-radius: 9999px;
+      background: rgba(12, 12, 22, 0.72);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      border: 1px solid rgba(255, 255, 255, 0.24);
+      color: #fff;
+      font-family: inherit;
+      font-size: 0.75rem;
+      font-weight: 600;
+      text-decoration: none;
+      cursor: pointer;
+    }
+
+    .icon-pill-btn.active {
+      border-color: var(--glow-color);
+      box-shadow: 0 0 16px var(--glow-soft);
+      color: #fff;
+    }
+
+    /* Main Viewport Container (Single view in 3D/AR, Dual Eye in VR) */
+    .xr-stage-container {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 5;
+      overflow: hidden;
+    }
+
+    .eye-viewport {
+      position: relative;
+      flex: 1;
+      height: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      perspective: 1100px;
+      overflow: hidden;
+    }
+
+    #eye-right {
+      display: none;
+      border-left: 2px solid rgba(255, 255, 255, 0.22);
+    }
+
+    body.mode-vr #eye-right {
+      display: flex;
+    }
+
+    body.mode-vr .eye-viewport {
+      perspective: 900px;
+    }
+
+    /* VR Center Reticle Dot */
+    .vr-reticle {
+      display: none;
+      position: absolute;
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: rgba(255, 255, 255, 0.75);
+      box-shadow: 0 0 8px var(--glow-color);
+      pointer-events: none;
+      z-index: 30;
+    }
+
+    body.mode-vr .vr-reticle {
+      display: block;
+    }
+
+    /* 3D Scene Rig */
+    .xr-rig {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 16px;
+      transform-style: preserve-3d;
+      transform: scale(var(--stage-scale)) rotateX(var(--rot-x)) rotateY(var(--rot-y)) rotateZ(var(--rot-z));
+      transition: transform 0.08s linear;
+      width: min(560px, 88vw);
+    }
+
+    body.mode-vr .xr-rig {
+      width: 44vw;
+      transform: scale(calc(var(--stage-scale) * 0.72)) rotateX(var(--rot-x)) rotateY(var(--rot-y)) rotateZ(var(--rot-z));
+    }
+
+    .xr-rig.text-only .xr-media-card {
+      display: none;
+    }
+
+    /* Liquid Glass Showcase Card */
+    .xr-media-card {
+      position: relative;
+      width: 100%;
+      height: min(320px, 42vh);
+      border-radius: 26px;
+      background: linear-gradient(135deg,
+        hsla(var(--theme-hue), 70%, 45%, var(--glass-opacity)) 0%,
+        hsla(var(--theme-hue), 85%, 20%, calc(var(--glass-opacity) * 1.3)) 100%);
+      backdrop-filter: blur(var(--glass-blur)) saturate(200%);
+      -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(200%);
+      border: 2.5px solid rgba(255, 255, 255, 0.72);
+      box-shadow:
+        0 0 45px -5px var(--glow-soft),
+        0 24px 60px rgba(0, 0, 0, 0.75),
+        inset 0 2px 6px rgba(255, 255, 255, 0.9);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      transform-style: preserve-3d;
+    }
+
+    .xr-media-viewport {
+      position: relative;
+      flex: 1;
+      width: 100%;
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: rgba(0, 0, 0, 0.35);
+    }
+
+    .xr-media-el {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      pointer-events: none;
+    }
+
+    .xr-caption-bar {
+      height: 64px;
+      min-height: 64px;
+      background: rgba(12, 12, 22, 0.78);
+      backdrop-filter: blur(18px);
+      border-top: 1px solid rgba(255, 255, 255, 0.25);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 14px;
+      gap: 10px;
+    }
+
+    .xr-caption-text {
+      flex: 1;
+      overflow: hidden;
+    }
+
+    .xr-caption-title {
+      font-size: 1rem;
+      font-weight: 700;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .xr-caption-sub {
+      font-size: 0.74rem;
+      color: rgba(255, 255, 255, 0.72);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* Floating Glass Pill Bar */
+    .xr-pill-bar {
+      position: relative;
+      width: 100%;
+      min-height: 66px;
+      border-radius: 9999px;
+      background: linear-gradient(135deg,
+        hsla(var(--theme-hue), 70%, 45%, var(--glass-opacity)) 0%,
+        hsla(var(--theme-hue), 85%, 20%, calc(var(--glass-opacity) * 1.35)) 100%);
+      backdrop-filter: blur(var(--glass-blur)) saturate(200%);
+      -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(200%);
+      border: 2.5px solid rgba(255, 255, 255, 0.75);
+      box-shadow:
+        0 0 38px -5px var(--glow-soft),
+        0 18px 45px rgba(0, 0, 0, 0.72),
+        inset 0 2px 5px rgba(255, 255, 255, 0.9);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 18px 10px 22px;
+      transform: translateZ(32px);
+    }
+
+    .xr-pill-title {
+      font-size: 1.15rem;
+      font-weight: 600;
+      text-shadow: 0 2px 10px rgba(0, 0, 0, 0.6);
+    }
+
+    .xr-pill-sub {
+      font-size: 0.75rem;
+      color: rgba(255, 255, 255, 0.78);
+    }
+
+    .xr-pill-icon {
+      width: 40px;
+      height: 40px;
+      border-radius: 50%;
+      background: rgba(255, 255, 255, 0.14);
+      border: 1.5px solid rgba(255, 255, 255, 0.5);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      box-shadow: 0 0 18px var(--glow-soft);
+    }
+
+    /* Transparent AR Ground Shadow Plane */
+    .xr-ground-plane {
+      width: 96%;
+      height: 90px;
+      margin-top: -8px;
+      border-radius: 28px;
+      background: linear-gradient(180deg, rgba(255, 255, 255, 0.08) 0%, transparent 100%);
+      border-top: 1px solid rgba(255, 255, 255, 0.25);
+      transform: rotateX(78deg) translateZ(-24px);
+      box-shadow: 0 20px 45px rgba(0, 0, 0, 0.6);
+      pointer-events: none;
+    }
+
+    /* Bottom Mobile Controls */
+    .mobile-bottombar {
+      position: fixed;
+      bottom: max(14px, env(safe-area-inset-bottom));
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      background: rgba(12, 12, 22, 0.78);
+      backdrop-filter: blur(22px);
+      -webkit-backdrop-filter: blur(22px);
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      border-radius: 9999px;
+      padding: 6px 14px;
+      z-index: 50;
+      box-shadow: 0 10px 35px rgba(0, 0, 0, 0.65);
+    }
+
+    .nav-btn {
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      border: none;
+      background: rgba(255, 255, 255, 0.1);
+      color: #fff;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+    }
+
+    .nav-btn:active {
+      background: var(--glow-color);
+      transform: scale(0.92);
+    }
+
+    .slide-badge-counter {
+      font-size: 0.82rem;
+      font-weight: 700;
+      min-width: 44px;
+      text-align: center;
+    }
+
+    body.mode-vr .mobile-bottombar {
+      opacity: 0.35;
+    }
+
+    /* AR Status Toast */
+    .xr-toast {
+      position: fixed;
+      top: 64px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(12, 12, 24, 0.85);
+      border: 1px solid var(--glow-color);
+      border-radius: 9999px;
+      padding: 6px 14px;
+      font-size: 0.76rem;
+      color: #fff;
+      z-index: 60;
+      display: none;
+      white-space: nowrap;
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.6);
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Live AR Camera Passthrough -->
+  <video id="ar-camera-video" autoplay playsinline muted></video>
+  <div class="studio-bg"></div>
+
+  <div class="xr-toast" id="xr-toast">AR / VR Ready</div>
+
+  <!-- Top Mobile Controls -->
+  <div class="mobile-topbar">
+    <div class="mode-pill-group">
+      <button class="mode-btn active" id="btn-mode-3d" data-mode="3d">
+        <i data-lucide="box" style="width:14px;height:14px;"></i>
+        <span>3D</span>
+      </button>
+      <button class="mode-btn" id="btn-mode-ar" data-mode="ar">
+        <i data-lucide="camera" style="width:14px;height:14px;"></i>
+        <span>AR Cam</span>
+      </button>
+      <button class="mode-btn" id="btn-mode-vr" data-mode="vr">
+        <i data-lucide="glasses" style="width:14px;height:14px;"></i>
+        <span>VR Dual</span>
+      </button>
+    </div>
+
+    <div style="display:flex; gap:6px; align-items:center;">
+      <button class="icon-pill-btn" id="btn-gyro" title="Enable Gyroscope 3D Tracking">
+        <i data-lucide="compass" style="width:14px;height:14px;"></i>
+        <span>Gyro</span>
+      </button>
+      <button class="icon-pill-btn" id="btn-recenter" title="Recenter 3D View">
+        <i data-lucide="crosshair" style="width:14px;height:14px;"></i>
+      </button>
+      <a class="icon-pill-btn" href="./index.html" title="Back to Desktop Studio">
+        <i data-lucide="sliders-horizontal" style="width:14px;height:14px;"></i>
+      </a>
+    </div>
+  </div>
+
+  <!-- 3D / AR / VR Dual-Eye Stage -->
+  <main class="xr-stage-container" id="xr-stage">
+    <!-- Left / Main Eye -->
+    <div class="eye-viewport" id="eye-left">
+      <div class="vr-reticle"></div>
+      <div class="xr-rig" id="xr-rig-left">
+        <div class="xr-media-card">
+          <div class="xr-media-viewport">
+            <img class="xr-media-el" id="left-img" src="" alt="Slide">
+            <video class="xr-media-el" id="left-vid" autoplay muted loop playsinline style="display:none;"></video>
+          </div>
+          <div class="xr-caption-bar">
+            <div class="xr-caption-text">
+              <div class="xr-caption-title" id="left-badge-title">Motion Graphics</div>
+              <div class="xr-caption-sub" id="left-badge-sub">Kinetic Animations</div>
+            </div>
+          </div>
+        </div>
+        <div class="xr-pill-bar">
+          <div>
+            <div class="xr-pill-title" id="left-pill-title">Search here...</div>
+            <div class="xr-pill-sub" id="left-pill-sub">Glassmorphism Futuristic Capsule</div>
+          </div>
+          <div class="xr-pill-icon">
+            <i data-lucide="sparkles" style="width:20px;height:20px;"></i>
+          </div>
+        </div>
+        <div class="xr-ground-plane"></div>
+      </div>
+    </div>
+
+    <!-- Right Eye (Only visible in VR Dual-Eye Mode) -->
+    <div class="eye-viewport" id="eye-right">
+      <div class="vr-reticle"></div>
+      <div class="xr-rig" id="xr-rig-right">
+        <div class="xr-media-card">
+          <div class="xr-media-viewport">
+            <img class="xr-media-el" id="right-img" src="" alt="Slide">
+            <video class="xr-media-el" id="right-vid" autoplay muted loop playsinline style="display:none;"></video>
+          </div>
+          <div class="xr-caption-bar">
+            <div class="xr-caption-text">
+              <div class="xr-caption-title" id="right-badge-title">Motion Graphics</div>
+              <div class="xr-caption-sub" id="right-badge-sub">Kinetic Animations</div>
+            </div>
+          </div>
+        </div>
+        <div class="xr-pill-bar">
+          <div>
+            <div class="xr-pill-title" id="right-pill-title">Search here...</div>
+            <div class="xr-pill-sub" id="right-pill-sub">Glassmorphism Futuristic Capsule</div>
+          </div>
+          <div class="xr-pill-icon">
+            <i data-lucide="sparkles" style="width:20px;height:20px;"></i>
+          </div>
+        </div>
+        <div class="xr-ground-plane"></div>
+      </div>
+    </div>
+  </main>
+
+  <!-- Bottom Mobile Navigation -->
+  <div class="mobile-bottombar">
+    <button class="nav-btn" id="btn-prev" title="Previous Slide">
+      <i data-lucide="chevron-left" style="width:18px;height:18px;"></i>
+    </button>
+    <span class="slide-badge-counter" id="slide-counter">1 / 1</span>
+    <button class="nav-btn" id="btn-next" title="Next Slide">
+      <i data-lucide="chevron-right" style="width:18px;height:18px;"></i>
+    </button>
+    <button class="nav-btn" id="btn-upload-mobile" title="Upload Photo or Video">
+      <i data-lucide="upload" style="width:16px;height:16px;"></i>
+    </button>
+    <input type="file" id="mobile-file-input" accept="image/*,video/*" style="display:none;">
+  </div>
+
+  <script>
+    const STORAGE_KEY = 'AURA_GLASS_SLIDES_V4';
+    const DEFAULT_SLIDES = [
+      {
+        id: 'slide-1',
+        title: 'Search here...',
+        subtitle: 'Glassmorphism Futuristic Capsule Interface',
+        badgeTitle: 'Motion Graphics',
+        badgeSub: 'Kinetic Animations',
+        badgeImg: 'https://images.unsplash.com/photo-1600585154340-be6161a56a0c?w=1200&auto=format&fit=crop&q=85',
+        hue: 275,
+        showMediaBox: true
+      },
+      {
+        id: 'slide-2',
+        title: 'AR / VR Mobile Ready',
+        subtitle: 'Move phone or use VR headset for 3D depth',
+        badgeTitle: 'Spatial Glass 3D',
+        badgeSub: 'Interactive AR & VR View',
+        badgeImg: 'https://images.unsplash.com/photo-1600596542815-ffad4c1539a9?w=1200&auto=format&fit=crop&q=85',
+        hue: 195,
+        showMediaBox: true
+      }
+    ];
+
+    let slides = [];
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (raw) slides = JSON.parse(raw);
+    } catch (e) {}
+    if (!slides || !slides.length) slides = DEFAULT_SLIDES;
+
+    let currentIndex = 0;
+    let currentMode = '3d';
+    let arStream = null;
+    let gyroEnabled = false;
+    let baseAlpha = null, baseBeta = null;
+    let touchRotX = 10, touchRotY = -8, stageScale = 1;
+
+    const arCameraVideo = document.getElementById('ar-camera-video');
+    const xrToast = document.getElementById('xr-toast');
+    const rigLeft = document.getElementById('xr-rig-left');
+    const rigRight = document.getElementById('xr-rig-right');
+    const slideCounter = document.getElementById('slide-counter');
+
+    function showToast(msg) {
+      xrToast.innerText = msg;
+      xrToast.style.display = 'block';
+      clearTimeout(showToast._t);
+      showToast._t = setTimeout(() => { xrToast.style.display = 'none'; }, 2800);
+    }
+
+    function openVideoDB() {
+      return new Promise((resolve, reject) => {
+        if (!window.indexedDB) return reject();
+        const req = indexedDB.open('AURA_MEDIA_DB', 1);
+        req.onupgradeneeded = (e) => {
+          const db = e.target.result;
+          if (!db.objectStoreNames.contains('videos')) db.createObjectStore('videos');
+        };
+        req.onsuccess = (e) => resolve(e.target.result);
+        req.onerror = () => reject();
+      });
+    }
+
+    async function restoreVideosFromDB() {
+      try {
+        const db = await openVideoDB();
+        const tx = db.transaction('videos', 'readonly');
+        const store = tx.objectStore('videos');
+        let changed = false;
+        await Promise.all(slides.map(s => new Promise(res => {
+          if (s.mediaType !== 'video') return res();
+          const req = store.get(s.id);
+          req.onsuccess = () => {
+            if (req.result) {
+              s.videoUrl = URL.createObjectURL(req.result);
+              changed = true;
+            }
+            res();
+          };
+          req.onerror = () => res();
+        })));
+        if (changed) renderSlide();
+      } catch (e) {}
+    }
+
+    function syncEye(prefix, slide) {
+      const img = document.getElementById(`${prefix}-img`);
+      const vid = document.getElementById(`${prefix}-vid`);
+      const bTitle = document.getElementById(`${prefix}-badge-title`);
+      const bSub = document.getElementById(`${prefix}-badge-sub`);
+      const pTitle = document.getElementById(`${prefix}-pill-title`);
+      const pSub = document.getElementById(`${prefix}-pill-sub`);
+
+      bTitle.innerText = slide.badgeTitle || 'Motion Graphics';
+      bSub.innerText = slide.badgeSub || 'Kinetic Animations';
+      pTitle.innerText = slide.title || 'Search here...';
+      pSub.innerText = slide.subtitle || '';
+
+      const showBox = slide.showMediaBox !== false;
+      if (showBox && slide.mediaType === 'video' && slide.videoUrl) {
+        img.style.display = 'none';
+        vid.style.display = 'block';
+        vid.loop = true;
+        vid.muted = true;
+        vid.playsInline = true;
+        if (vid.src !== slide.videoUrl) {
+          vid.src = slide.videoUrl;
+          vid.load();
+        }
+        vid.play().catch(() => {});
+      } else {
+        vid.style.display = 'none';
+        vid.pause();
+        img.style.display = 'block';
+        img.src = slide.badgeImg || DEFAULT_SLIDES[0].badgeImg;
+      }
+    }
+
+    function renderSlide() {
+      const current = slides[currentIndex];
+      const showBox = current.showMediaBox !== false;
+      rigLeft.classList.toggle('text-only', !showBox);
+      rigRight.classList.toggle('text-only', !showBox);
+
+      document.documentElement.style.setProperty('--theme-hue', current.hue !== undefined ? current.hue : 275);
+      slideCounter.innerText = `${currentIndex + 1} / ${slides.length}`;
+
+      syncEye('left', current);
+      if (currentMode === 'vr') syncEye('right', current);
+    }
+
+    function applyRigTransform(rx, ry, rz = 0) {
+      document.documentElement.style.setProperty('--rot-x', `${rx}deg`);
+      document.documentElement.style.setProperty('--rot-y', `${ry}deg`);
+      document.documentElement.style.setProperty('--rot-z', `${rz}deg`);
+      document.documentElement.style.setProperty('--stage-scale', stageScale);
+    }
+
+    /* Mode Switching: 3D / AR Camera / VR Dual-Eye */
+    async function setMode(mode) {
+      currentMode = mode;
+      document.body.classList.remove('mode-3d', 'mode-ar', 'mode-vr');
+      document.body.classList.add(`mode-${mode}`);
+      document.querySelectorAll('.mode-btn').forEach(b => b.classList.toggle('active', b.dataset.mode === mode));
+
+      if (mode === 'ar') {
+        await startARCamera();
+        enableGyro();
+      } else {
+        stopARCamera();
+      }
+
+      if (mode === 'vr') {
+        if (document.documentElement.requestFullscreen && !document.fullscreenElement) {
+          document.documentElement.requestFullscreen().catch(() => {});
+        }
+        enableGyro();
+        syncEye('right', slides[currentIndex]);
+        showToast('VR Dual-Eye Mode Active — Tap screen for Next Slide');
+      } else if (mode === '3d') {
+        if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+      }
+    }
+
+    async function startARCamera() {
+      if (arStream) return;
+      try {
+        arStream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: 'environment' } },
+          audio: false
+        });
+        arCameraVideo.srcObject = arStream;
+        showToast('AR Camera Active — Move phone to view in 3D');
+      } catch (err) {
+        showToast('Camera permission needed for AR mode');
+      }
+    }
+
+    function stopARCamera() {
+      if (arStream) {
+        arStream.getTracks().forEach(t => t.stop());
+        arStream = null;
+        arCameraVideo.srcObject = null;
+      }
+    }
+
+    /* Gyroscope Head / Phone Tracking (iOS + Android) */
+    async function enableGyro() {
+      if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
+        try {
+          const perm = await DeviceOrientationEvent.requestPermission();
+          if (perm !== 'granted') {
+            showToast('Gyroscope permission denied');
+            return;
+          }
+        } catch (e) {}
+      }
+      gyroEnabled = true;
+      baseAlpha = null;
+      baseBeta = null;
+      document.getElementById('btn-gyro').classList.add('active');
+    }
+
+    window.addEventListener('deviceorientation', (e) => {
+      if (!gyroEnabled || e.alpha === null || e.beta === null) return;
+      if (baseAlpha === null) {
+        baseAlpha = e.alpha;
+        baseBeta = e.beta;
+      }
+      let dAlpha = e.alpha - baseAlpha;
+      if (dAlpha > 180) dAlpha -= 360;
+      if (dAlpha < -180) dAlpha += 360;
+      const dBeta = e.beta - baseBeta;
+
+      const rx = Math.max(-35, Math.min(35, 8 - dBeta * 0.65));
+      const ry = Math.max(-45, Math.min(45, dAlpha * 0.75));
+      applyRigTransform(rx, ry, 0);
+    });
+
+    /* Touch Gestures: Drag to Rotate 3D, Pinch to Zoom, Swipe Left/Right for Slides */
+    const xrStage = document.getElementById('xr-stage');
+    let touchStartX = 0, touchStartY = 0, initialPinchDist = 0, initialScale = 1, moved = false;
+
+    xrStage.addEventListener('touchstart', (e) => {
+      if (e.touches.length === 1) {
+        touchStartX = e.touches[0].clientX;
+        touchStartY = e.touches[0].clientY;
+        moved = false;
+      } else if (e.touches.length === 2) {
+        initialPinchDist = Math.hypot(
+          e.touches[0].clientX - e.touches[1].clientX,
+          e.touches[0].clientY - e.touches[1].clientY
+        );
+        initialScale = stageScale;
+      }
+    }, { passive: true });
+
+    xrStage.addEventListener('touchmove', (e) => {
+      if (e.touches.length === 1) {
+        const dx = e.touches[0].clientX - touchStartX;
+        const dy = e.touches[0].clientY - touchStartY;
+        if (Math.abs(dx) > 8 || Math.abs(dy) > 8) moved = true;
+        if (!gyroEnabled) {
+          touchRotY = Math.max(-40, Math.min(40, -8 + dx * 0.15));
+          touchRotX = Math.max(-35, Math.min(35, 10 - dy * 0.15));
+          applyRigTransform(touchRotX, touchRotY, 0);
+        }
+      } else if (e.touches.length === 2) {
+        const dist = Math.hypot(
+          e.touches[0].clientX - e.touches[1].clientX,
+          e.touches[0].clientY - e.touches[1].clientY
+        );
+        stageScale = Math.max(0.55, Math.min(1.8, initialScale * (dist / initialPinchDist)));
+        applyRigTransform(touchRotX, touchRotY, 0);
+      }
+    }, { passive: true });
+
+    xrStage.addEventListener('touchend', (e) => {
+      if (currentMode === 'vr' && !moved) {
+        currentIndex = (currentIndex + 1) % slides.length;
+        renderSlide();
+      }
+    });
+
+    /* Navigation & Mobile Upload */
+    document.getElementById('btn-prev').addEventListener('click', () => {
+      currentIndex = (currentIndex - 1 + slides.length) % slides.length;
+      renderSlide();
+    });
+
+    document.getElementById('btn-next').addEventListener('click', () => {
+      currentIndex = (currentIndex + 1) % slides.length;
+      renderSlide();
+    });
+
+    document.querySelectorAll('.mode-btn').forEach(btn => {
+      btn.addEventListener('click', () => setMode(btn.dataset.mode));
+    });
+
+    document.getElementById('btn-gyro').addEventListener('click', () => {
+      if (gyroEnabled) {
+        gyroEnabled = false;
+        document.getElementById('btn-gyro').classList.remove('active');
+        applyRigTransform(10, -8, 0);
+      } else {
+        enableGyro();
+        showToast('Gyroscope Tracking Enabled');
+      }
+    });
+
+    document.getElementById('btn-recenter').addEventListener('click', () => {
+      baseAlpha = null;
+      baseBeta = null;
+      stageScale = 1;
+      touchRotX = 10;
+      touchRotY = -8;
+      applyRigTransform(10, -8, 0);
+      showToast('View Recentered');
+    });
+
+    const mobileFileInput = document.getElementById('mobile-file-input');
+    document.getElementById('btn-upload-mobile').addEventListener('click', () => mobileFileInput.click());
+    mobileFileInput.addEventListener('change', async (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      if (file.type.startsWith('video/')) {
+        const url = URL.createObjectURL(file);
+        slides[currentIndex].mediaType = 'video';
+        slides[currentIndex].videoUrl = url;
+        slides[currentIndex].showMediaBox = true;
+        try {
+          const db = await openVideoDB();
+          db.transaction('videos', 'readwrite').objectStore('videos').put(file, slides[currentIndex].id);
+        } catch (err) {}
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(slides));
+        renderSlide();
+      } else if (file.type.startsWith('image/')) {
+        const reader = new FileReader();
+        reader.onload = (ev) => {
+          slides[currentIndex].mediaType = 'image';
+          delete slides[currentIndex].videoUrl;
+          slides[currentIndex].badgeImg = ev.target.result;
+          slides[currentIndex].showMediaBox = true;
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(slides));
+          renderSlide();
+        };
+        reader.readAsDataURL(file);
+      }
+    });
+
+    lucide.createIcons();
+    renderSlide();
+    restoreVideosFromDB();
+  </script>
+</body>
+</html>
