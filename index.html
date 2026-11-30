@@ -1,1401 +1,3910 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="ur" dir="ltr">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>GLB AR/VR Sci-Fi Viewer</title>
-  <script src="https://cdn.jsdelivr.net/npm/fix-webm-duration@1.0.6/fix-webm-duration.js"></script>
-  <script type="importmap">
-    {
-      "imports": {
-        "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
-        "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/",
-        "mp4-muxer": "https://cdn.jsdelivr.net/npm/mp4-muxer@5.1.3/build/mp4-muxer.mjs"
-      }
-    }
-  </script>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Futuristic Liquid Glass 3D Showcase & Kinetic Slideshow</title>
+  <!-- Google Fonts: Inter & Outfit -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&family=Noto+Nastaliq+Urdu:wght@400;700&display=swap" rel="stylesheet">
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+
   <style>
     :root {
-      --bg: #0f172a;
-      --panel: rgba(15, 23, 42, 0.86);
-      --border: rgba(255, 255, 255, 0.14);
-      --accent: #38bdf8;
-      --accent-2: #22c55e;
-      --sci: #00f0ff;
-      --text: #f8fafc;
-      --muted: #94a3b8;
+      --theme-hue: 275; /* Purple / Violet default matching reference */
+      --theme-sat: 92%;
+      --theme-light: 65%;
+      --glow-color: hsla(var(--theme-hue), var(--theme-sat), var(--theme-light), 0.9);
+      --glow-soft: hsla(var(--theme-hue), var(--theme-sat), var(--theme-light), 0.4);
+      --glass-tint: hsla(var(--theme-hue), 80%, 35%, var(--glass-opacity, 0.28));
+      --glass-opacity: 0.28;
+      --glass-blur: 42px;
+      --glow-intensity: 1.15;
+      --blink-speed: 2s;
+      --frame-height: 480px;
+      --frame-width: 860px;
+      
+      /* Image Transform Variables */
+      --img-scale: 1;
+      --img-pos-x: 0px;
+      --img-pos-y: 0px;
+      --img-fit: contain;
+
+      /* 3D Scene Variables */
+      --rot-x: 16deg;
+      --rot-y: -14deg;
+      --rot-z: 2deg;
+      --perspective: 1300px;
+      --bar-offset-z: 45px;
+      --bar-rot-x: 0deg;
+
+      /* Transparent Ground Floor Variables */
+      --floor-y: -155px;
+      --floor-z: -60px;
+      --floor-tilt: 82deg;
+      --floor-opacity: 0.11;
+
+      --bg-dark: #07070b;
+      --bg-surface: #101018;
+      --text-main: #ffffff;
+      --text-muted: rgba(255, 255, 255, 0.75);
     }
 
     * {
       box-sizing: border-box;
-      -webkit-tap-highlight-color: transparent;
-    }
-
-    html, body {
       margin: 0;
       padding: 0;
-      width: 100%;
-      height: 100%;
+      user-select: none;
+    }
+
+    body {
+      background-color: var(--bg-dark);
+      color: var(--text-main);
+      font-family: 'Outfit', 'Noto Nastaliq Urdu', sans-serif;
       overflow: hidden;
-      background: radial-gradient(circle at center, #1e293b 0%, #0f172a 100%);
-      color: var(--text);
-      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      width: 100vw;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      position: relative;
     }
 
-    #camera-feed {
-      position: fixed;
-      inset: 0;
-      width: 100%;
-      height: 100%;
-      object-fit: cover;
-      z-index: 0;
-      display: none;
-    }
-
-    #camera-feed.active {
-      display: block;
-    }
-
-    #three-canvas {
-      position: fixed;
-      inset: 0;
+    /* Ambient Background Canvas */
+    #motion-canvas {
+      position: absolute;
+      top: 0;
+      left: 0;
       width: 100%;
       height: 100%;
       z-index: 1;
-      display: block;
-      touch-action: none;
+      pointer-events: none;
     }
 
-    .top-bar {
-      position: fixed;
-      top: 12px;
-      left: 12px;
-      right: 12px;
-      z-index: 10;
+    /* 3D Scene Viewport */
+    .viewport-3d {
+      position: relative;
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      perspective: var(--perspective);
+      z-index: 2;
+      overflow: hidden;
+      padding: 60px 20px 75px 20px;
+    }
+
+    /* Studio Floor & Depth Lighting */
+    .studio-environment {
+      position: absolute;
+      inset: 0;
+      background: radial-gradient(circle at 50% 32%, #1a1830 0%, #0d0c18 55%, #050508 100%);
+      z-index: 0;
+      pointer-events: none;
+    }
+
+    .ambient-pillar-left, .ambient-pillar-right {
+      position: absolute;
+      width: 260px;
+      height: 100%;
+      background: linear-gradient(90deg, rgba(255,255,255,0.04) 0%, transparent 100%);
+      opacity: 0.5;
+      pointer-events: none;
+    }
+    .ambient-pillar-left { left: 5%; }
+    .ambient-pillar-right { right: 5%; background: linear-gradient(270deg, rgba(255,255,255,0.03) 0%, transparent 100%); }
+
+    /* Studio Floor Reflection Plane */
+    .studio-floor {
+      position: absolute;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      height: 38%;
+      background: linear-gradient(to bottom, 
+        rgba(15, 14, 25, 0.35) 0%, 
+        rgba(10, 9, 18, 0.9) 45%, 
+        #050508 100%);
+      border-top: 1px solid rgba(255, 255, 255, 0.08);
+      z-index: 1;
+      pointer-events: none;
+    }
+
+    /* Dynamic Floor Reflection Glow */
+    .floor-glow-reflection {
+      position: absolute;
+      bottom: 5%;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 800px;
+      height: 130px;
+      background: radial-gradient(ellipse at center, var(--glow-soft) 0%, rgba(0,0,0,0) 72%);
+      filter: blur(55px);
+      opacity: calc(0.95 * var(--glow-intensity));
+      transition: all 0.3s ease;
+      z-index: 1;
+      pointer-events: none;
+    }
+
+    /* ========================================================
+       1. 3D ROTATION RIG (DEDICATED 3D CONTAINER - NEVER OVERWRITTEN)
+       ======================================================== */
+    .scene-3d-rig {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      transform-style: preserve-3d;
+      transform: rotateX(var(--rot-x)) rotateY(var(--rot-y)) rotateZ(var(--rot-z));
+      transition: transform 0.25s cubic-bezier(0.2, 0.8, 0.2, 1);
+      z-index: 5;
+    }
+
+    .scene-3d-rig.text-only-mode .showcase-glass-card {
+      display: none;
+    }
+
+    .scene-3d-rig.text-only-mode .orb-top-right {
+      top: -54px;
+      right: -18px;
+    }
+
+    .scene-3d-rig.text-only-mode .orb-bottom-left {
+      bottom: auto;
+      top: -54px;
+      left: -18px;
+    }
+
+    /* Floating Orbital Badges / Icons in 3D Space */
+    .floating-orb-badge {
+      position: absolute;
+      z-index: 15;
+      transform-style: preserve-3d;
+      cursor: pointer;
+      transition: transform 0.3s ease, filter 0.3s ease;
+    }
+
+    .orb-top-right {
+      top: -32px;
+      right: -45px;
+      transform: translateZ(55px);
+      animation: floatBadge1 4.5s ease-in-out infinite alternate;
+    }
+
+    .orb-bottom-left {
+      bottom: 136px;
+      left: -52px;
+      transform: translateZ(65px);
+      animation: floatBadge2 5.2s ease-in-out infinite alternate;
+    }
+
+    @keyframes floatBadge1 {
+      0% { transform: translateZ(55px) translateY(0px) rotate(0deg); }
+      100% { transform: translateZ(65px) translateY(-14px) rotate(3deg); }
+    }
+
+    @keyframes floatBadge2 {
+      0% { transform: translateZ(65px) translateY(0px) rotate(0deg); }
+      100% { transform: translateZ(75px) translateY(12px) rotate(-3deg); }
+    }
+
+    .orb-glass-body {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 18px;
+      border-radius: 9999px;
+      background: linear-gradient(135deg, rgba(255,255,255,0.2) 0%, rgba(20,20,35,0.65) 100%);
+      backdrop-filter: blur(28px);
+      border: 2px solid rgba(255, 255, 255, 0.65);
+      box-shadow: 
+        0 12px 30px rgba(0, 0, 0, 0.6),
+        0 0 25px var(--glow-soft),
+        inset 0 2px 4px rgba(255,255,255,0.9);
+      color: #fff;
+      font-size: 0.85rem;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+    }
+
+    .floating-orb-badge:hover {
+      filter: brightness(1.2) drop-shadow(0 0 20px var(--glow-color));
+      transform: translateZ(80px) scale(1.08);
+    }
+
+    /* 2. Gentle Floating Bobbing Layer */
+    .scene-float-layer {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      transform-style: preserve-3d;
+    }
+
+    .floating-anim {
+      animation: floatMotion 5.8s ease-in-out infinite alternate;
+    }
+
+    @keyframes floatMotion {
+      0% { transform: translateY(-8px); }
+      50% { transform: translateY(8px); }
+      100% { transform: translateY(-6px); }
+    }
+
+    /* 3. Stage Assembly with Dynamic Transition Layer */
+    .stage-assembly {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 28px;
+      transform-style: preserve-3d;
+      max-height: calc(100vh - 130px);
+    }
+
+    /* ========================================================
+       HYPER-REALISTIC LIQUID GLASS SHOWCASE CARD
+       ======================================================== */
+    .showcase-glass-card {
+      position: relative;
+      width: var(--frame-width);
+      max-width: 92vw;
+      height: var(--frame-height);
+      max-height: 56vh;
+      border-radius: 34px;
+      background: linear-gradient(135deg, 
+        hsla(var(--theme-hue), 70%, 45%, var(--glass-opacity, 0.28)) 0%, 
+        hsla(var(--theme-hue), 85%, 20%, calc(var(--glass-opacity, 0.28) * 1.35)) 100%);
+      backdrop-filter: blur(var(--glass-blur)) saturate(220%) contrast(110%);
+      -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(220%) contrast(110%);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      transform-style: preserve-3d;
+      
+      /* Multi-layered Thick Specular Glass Rim */
+      border: 3.5px solid rgba(255, 255, 255, 0.75);
+      box-shadow: 
+        0 0 60px -5px var(--glow-soft),
+        0 35px 85px rgba(0, 0, 0, 0.88),
+        /* Crystal inner refraction bevels */
+        inset 0 3px 6px rgba(255, 255, 255, 0.95),
+        inset 0 -5px 12px rgba(0, 0, 0, 0.7),
+        inset 0 0 45px 8px hsla(var(--theme-hue), 90%, 75%, 0.45);
+
+      transition: box-shadow 0.35s ease, border-color 0.35s ease;
+    }
+
+    .showcase-glass-card:hover {
+      box-shadow: 
+        0 0 85px 5px var(--glow-color),
+        0 40px 95px rgba(0, 0, 0, 0.95),
+        inset 0 4px 10px rgba(255, 255, 255, 1),
+        inset 0 -6px 16px rgba(0, 0, 0, 0.75),
+        inset 0 0 55px 14px hsla(var(--theme-hue), var(--theme-sat), 80%, 0.6);
+    }
+
+    /* Glossy Specular Surface Sheen (Diagonal Glass Glare) */
+    .glass-specular-gloss {
+      position: absolute;
+      inset: 0;
+      border-radius: 32px;
+      pointer-events: none;
+      background: linear-gradient(125deg, 
+        rgba(255, 255, 255, 0.4) 0%, 
+        rgba(255, 255, 255, 0.12) 30%, 
+        rgba(255, 255, 255, 0.01) 50%, 
+        rgba(0, 0, 0, 0.15) 70%, 
+        rgba(255, 255, 255, 0.22) 100%);
+      z-index: 4;
+    }
+
+    /* Top Specular Rim Reflection Highlight */
+    .glass-top-rim {
+      position: absolute;
+      top: 3px;
+      left: 10%;
+      right: 10%;
+      height: 3px;
+      border-radius: 9999px;
+      background: linear-gradient(90deg, 
+        transparent 0%, 
+        rgba(255, 255, 255, 0.95) 50%, 
+        transparent 100%);
+      filter: blur(0.5px);
+      pointer-events: none;
+      z-index: 6;
+    }
+
+    /* Main Big Image Viewport with Pan & Zoom */
+    .showcase-image-viewport {
+      position: relative;
+      flex: 1;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      cursor: grab;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: radial-gradient(circle at center, rgba(255,255,255,0.04) 0%, rgba(0,0,0,0.55) 100%);
+    }
+
+    .showcase-image-viewport:active {
+      cursor: grabbing;
+    }
+
+    .showcase-main-img {
+      max-width: 100%;
+      max-height: 100%;
+      width: 100%;
+      height: 100%;
+      object-fit: var(--img-fit);
+      transform: translate(var(--img-pos-x), var(--img-pos-y)) scale(var(--img-scale));
+      transition: transform 0.1s ease-out;
+      pointer-events: none;
+    }
+
+    /* Hover Overlay for Drag/Drop / Click to Replace Image */
+    .image-upload-overlay {
+      position: absolute;
+      inset: 0;
+      background: rgba(10, 10, 20, 0.7);
+      backdrop-filter: blur(10px);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      opacity: 0;
+      transition: opacity 0.3s ease;
+      z-index: 8;
+      color: #ffffff;
+      font-weight: 600;
+      font-size: 1.05rem;
+      pointer-events: none;
+    }
+
+    .showcase-image-viewport.drag-over .image-upload-overlay,
+    .showcase-image-viewport:hover .image-upload-overlay {
+      opacity: 1;
+    }
+
+    /* Shimmer Light Streak Effect across the Glass */
+    .shimmer-sweep {
+      position: absolute;
+      top: 0;
+      left: -150%;
+      width: 80%;
+      height: 100%;
+      background: linear-gradient(90deg, 
+        transparent 0%, 
+        rgba(255, 255, 255, 0.12) 40%, 
+        rgba(255, 255, 255, 0.45) 50%, 
+        rgba(255, 255, 255, 0.12) 60%, 
+        transparent 100%);
+      transform: skewX(-25deg);
+      pointer-events: none;
+      animation: sweepLight 6.5s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+      z-index: 5;
+    }
+
+    @keyframes sweepLight {
+      0%, 40% { left: -150%; }
+      70%, 100% { left: 200%; }
+    }
+
+    /* ========================================================
+       INTEGRATED EDITABLE CAPTION BAR
+       ======================================================== */
+    .showcase-caption-bar {
+      position: relative;
+      height: 84px;
+      min-height: 84px;
+      width: 100%;
+      background: rgba(12, 12, 22, 0.82);
+      backdrop-filter: blur(25px);
+      border-top: 1.5px solid rgba(255, 255, 255, 0.3);
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 8px;
-      pointer-events: none;
+      padding: 0 24px;
+      z-index: 7;
     }
 
-    .top-actions {
-      display: flex;
-      gap: 6px;
-      pointer-events: auto;
-    }
-
-    .badge, .btn {
-      pointer-events: auto;
-      background: var(--panel);
-      backdrop-filter: blur(12px);
-      -webkit-backdrop-filter: blur(12px);
-      border: 1px solid var(--border);
-      color: var(--text);
-      border-radius: 999px;
-      padding: 7px 12px;
-      font-size: 12px;
-      font-weight: 600;
-      display: inline-flex;
-      align-items: center;
-      gap: 5px;
-      cursor: pointer;
-      white-space: nowrap;
-    }
-
-    .btn:active {
-      transform: scale(0.97);
-    }
-
-    .btn-primary {
-      background: var(--accent);
-      color: #082f49;
-      border-color: transparent;
-    }
-
-    .btn-active {
-      background: #f59e0b;
-      color: #451a03;
-      border-color: transparent;
-    }
-
-    .btn-sci.active {
-      background: rgba(0, 240, 255, 0.22);
-      border-color: var(--sci);
-      color: #a5f3fc;
-      box-shadow: 0 0 12px rgba(0, 240, 255, 0.35);
-    }
-
-    .btn-record {
-      background: #ef4444;
-      color: #ffffff;
-      border-color: transparent;
-    }
-
-    .btn-recording {
-      background: #dc2626;
-      color: #ffffff;
-      border-color: #fecaca;
-      animation: pulseRec 1s ease-in-out infinite;
-    }
-
-    @keyframes pulseRec {
-      0%, 100% { opacity: 1; }
-      50% { opacity: 0.7; }
-    }
-
-    #empty-state {
-      position: fixed;
-      inset: 0;
-      z-index: 15;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      padding: 24px;
-      text-align: center;
-      background: rgba(15, 23, 42, 0.92);
-    }
-
-    #empty-state.hidden {
-      display: none;
-    }
-
-    .upload-card {
-      max-width: 380px;
-      width: 100%;
-      padding: 28px 22px;
-      border-radius: 20px;
-      background: #1e293b;
-      border: 2px dashed rgba(56, 189, 248, 0.5);
-    }
-
-    .upload-card h1 {
-      margin: 0 0 8px;
-      font-size: 20px;
-    }
-
-    .upload-card p {
-      margin: 0 0 18px;
-      font-size: 14px;
-      color: var(--muted);
-      line-height: 1.45;
-    }
-
-    .bottom-dock {
-      position: fixed;
-      bottom: 12px;
-      left: 10px;
-      right: 10px;
-      z-index: 10;
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-      align-items: center;
-      pointer-events: none;
-    }
-
-    .controls-row {
-      pointer-events: auto;
-      display: flex;
-      flex-wrap: wrap;
-      justify-content: center;
-      gap: 6px;
-      background: var(--panel);
-      backdrop-filter: blur(12px);
-      -webkit-backdrop-filter: blur(12px);
-      border: 1px solid var(--border);
-      padding: 10px 12px;
-      border-radius: 18px;
-      max-width: 560px;
-      width: 100%;
-    }
-
-    .fx-panel {
-      display: none;
-    }
-
-    .fx-panel.open {
-      display: flex;
-    }
-
-    .slider-row {
-      width: 100%;
+    .caption-left {
       display: flex;
       align-items: center;
-      gap: 8px;
-      font-size: 12px;
-      color: var(--muted);
-    }
-
-    .slider-row input[type="range"] {
+      gap: 16px;
       flex: 1;
-      accent-color: var(--accent);
+      overflow: hidden;
     }
 
-    .slider-row input.sci-range {
-      accent-color: var(--sci);
+    .caption-avatar-box {
+      width: 52px;
+      height: 52px;
+      border-radius: 50%;
+      overflow: hidden;
+      border: 2px solid #ffffff;
+      box-shadow: 0 0 18px var(--glow-color);
+      flex-shrink: 0;
+      cursor: pointer;
+      transition: transform 0.25s ease;
     }
 
-    #rec-badge {
-      display: none;
-      position: fixed;
-      top: 52px;
-      left: 50%;
-      transform: translateX(-50%);
-      z-index: 25;
-      background: rgba(220, 38, 38, 0.92);
-      color: #fff;
-      padding: 5px 12px;
-      border-radius: 999px;
-      font-size: 12px;
+    .caption-avatar-box:hover {
+      transform: scale(1.14) rotate(6deg);
+    }
+
+    .caption-avatar-box img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+
+    .caption-text-block {
+      display: flex;
+      flex-direction: column;
+      flex: 1;
+      overflow: hidden;
+      cursor: text;
+    }
+
+    .caption-title {
+      font-size: 1.35rem;
       font-weight: 700;
+      color: #ffffff;
+      letter-spacing: -0.01em;
+      outline: none;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      text-shadow: 0 2px 10px rgba(0,0,0,0.7), 0 0 18px var(--glow-soft);
+      border-radius: 6px;
+      padding: 2px 6px;
+      margin-left: -6px;
+      transition: background 0.2s, box-shadow 0.2s;
+    }
+
+    .caption-title:hover, .caption-title:focus {
+      background: rgba(255, 255, 255, 0.15);
+      box-shadow: 0 0 0 1.5px var(--glow-color);
+    }
+
+    .caption-subtitle {
+      font-size: 0.9rem;
+      font-weight: 400;
+      color: var(--text-muted);
+      outline: none;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      border-radius: 4px;
+      padding: 1px 6px;
+      margin-left: -6px;
+      margin-top: 1px;
+      transition: background 0.2s, box-shadow 0.2s;
+    }
+
+    .caption-subtitle:hover, .caption-subtitle:focus {
+      background: rgba(255, 255, 255, 0.12);
+      box-shadow: 0 0 0 1.5px var(--glow-soft);
+      color: #ffffff;
+    }
+
+    .caption-right {
+      display: flex;
       align-items: center;
-      gap: 6px;
+      gap: 12px;
+      margin-left: 14px;
     }
 
-    #rec-badge.active {
-      display: inline-flex;
+    .badge-action-pill {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      background: rgba(255, 255, 255, 0.12);
+      border: 1.5px solid rgba(255, 255, 255, 0.35);
+      color: #fff;
+      padding: 8px 16px;
+      border-radius: 9999px;
+      font-family: inherit;
+      font-size: 0.82rem;
+      font-weight: 600;
+      cursor: pointer;
+      backdrop-filter: blur(12px);
+      transition: all 0.2s ease;
     }
 
-    #flash-overlay {
-      position: fixed;
-      inset: 0;
-      background: #fff;
+    .badge-action-pill:hover {
+      background: var(--glow-color);
+      border-color: #fff;
+      box-shadow: 0 0 24px var(--glow-color);
+      transform: translateY(-2px);
+    }
+
+    .badge-icon-btn {
+      width: 44px;
+      height: 44px;
+      border-radius: 50%;
+      background: rgba(255, 255, 255, 0.1);
+      border: 1.5px solid rgba(255, 255, 255, 0.35);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #fff;
+      cursor: pointer;
+      transition: all 0.2s ease;
+    }
+
+    .badge-icon-btn:hover {
+      background: rgba(255, 255, 255, 0.25);
+      border-color: #fff;
+      transform: scale(1.12) rotate(6deg);
+      box-shadow: 0 0 20px var(--glow-color);
+    }
+
+    /* ========================================================
+       THE LOWER GLASS PILL CAPSULE BAR (WITH 3D DEPTH)
+       ======================================================== */
+    .capsule-wrapper {
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 5;
+      cursor: pointer;
+      transform-style: preserve-3d;
+      transform: translateZ(var(--bar-offset-z)) rotateX(var(--bar-rot-x));
+      transition: transform 0.25s ease;
+    }
+
+    .glass-pill-bar {
+      position: relative;
+      width: var(--frame-width);
+      max-width: 92vw;
+      height: 88px;
+      border-radius: 9999px;
+      background: linear-gradient(135deg, 
+        hsla(var(--theme-hue), 70%, 45%, var(--glass-opacity, 0.28)) 0%, 
+        hsla(var(--theme-hue), 85%, 20%, calc(var(--glass-opacity, 0.28) * 1.35)) 100%);
+      backdrop-filter: blur(var(--glass-blur)) saturate(220%) contrast(110%);
+      -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(220%) contrast(110%);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 24px 0 34px;
+      overflow: hidden;
+      
+      border: 3.5px solid rgba(255, 255, 255, 0.78);
+      box-shadow: 
+        0 0 45px -5px var(--glow-soft),
+        0 25px 60px rgba(0, 0, 0, 0.8),
+        inset 0 3px 6px rgba(255, 255, 255, 0.95),
+        inset 0 -4px 10px rgba(0, 0, 0, 0.65),
+        inset 0 0 35px 5px hsla(var(--theme-hue), 90%, 75%, 0.45);
+
+      transition: all 0.35s cubic-bezier(0.2, 0.8, 0.2, 1);
+    }
+
+    .glass-pill-bar:hover {
+      box-shadow: 
+        0 0 75px 4px var(--glow-color),
+        0 30px 70px rgba(0, 0, 0, 0.92),
+        inset 0 4px 10px rgba(255, 255, 255, 1),
+        inset 0 -5px 12px rgba(0, 0, 0, 0.75),
+        inset 0 0 45px 10px hsla(var(--theme-hue), var(--theme-sat), 80%, 0.6);
+      transform: scale(1.02);
+    }
+
+    .glass-pill-bar::before {
+      content: '';
+      position: absolute;
+      inset: 2px;
+      border-radius: 9999px;
+      border: 1.5px solid rgba(255, 255, 255, 0.55);
+      pointer-events: none;
+      background: linear-gradient(135deg, 
+        rgba(255,255,255,0.3) 0%, 
+        rgba(255,255,255,0.02) 40%, 
+        rgba(0,0,0,0.18) 60%, 
+        rgba(255,255,255,0.18) 100%);
+    }
+
+    .glass-pill-bar::after {
+      content: '';
+      position: absolute;
+      bottom: 2px;
+      left: 12%;
+      right: 12%;
+      height: 3px;
+      border-radius: 9999px;
+      background: linear-gradient(90deg, 
+        transparent 0%, 
+        rgba(255, 255, 255, 0.95) 50%, 
+        transparent 100%);
+      filter: blur(0.5px);
+      pointer-events: none;
+    }
+
+    .pill-content {
+      position: relative;
+      z-index: 3;
+      display: flex;
+      align-items: center;
+      width: 100%;
+      height: 100%;
+      justify-content: space-between;
+    }
+
+    .pill-text-wrapper {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      cursor: text;
+      overflow: hidden;
+      padding-right: 18px;
+    }
+
+    .pill-text-main {
+      font-size: 1.8rem;
+      font-weight: 500;
+      letter-spacing: -0.01em;
+      color: #ffffff;
+      outline: none;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      text-shadow: 0 2px 14px rgba(0, 0, 0, 0.6), 0 0 25px var(--glow-soft);
+      border-radius: 6px;
+      padding: 1px 4px;
+      transition: background 0.2s;
+    }
+
+    .pill-text-main:hover, .pill-text-main:focus {
+      background: rgba(255, 255, 255, 0.15);
+    }
+
+    .pill-text-sub {
+      font-size: 0.88rem;
+      font-weight: 400;
+      color: rgba(255, 255, 255, 0.75);
+      margin-top: 1px;
+      text-shadow: 0 1px 8px rgba(0, 0, 0, 0.7);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      border-radius: 4px;
+      padding: 1px 4px;
+      outline: none;
+      transition: background 0.2s;
+    }
+
+    .pill-text-sub:hover, .pill-text-sub:focus {
+      background: rgba(255, 255, 255, 0.12);
+    }
+
+    .pill-action-area {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      height: 52px;
+    }
+
+    .pill-divider {
+      width: 2px;
+      height: 46px;
+      background: linear-gradient(to bottom, 
+        transparent 0%, 
+        rgba(255, 255, 255, 0.8) 40%, 
+        rgba(255, 255, 255, 0.8) 60%, 
+        transparent 100%);
+      border-radius: 9999px;
+      box-shadow: 0 0 12px var(--glow-soft);
+    }
+
+    .pill-icon-box {
+      width: 52px;
+      height: 52px;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: rgba(255, 255, 255, 0.1);
+      border: 1.5px solid rgba(255, 255, 255, 0.45);
+      color: #ffffff;
+      transition: all 0.3s ease;
+      box-shadow: 0 0 20px var(--glow-soft);
+      cursor: pointer;
+    }
+
+    .pill-icon-box:hover {
+      background: rgba(255, 255, 255, 0.25);
+      border-color: #fff;
+      transform: scale(1.12) rotate(6deg);
+      box-shadow: 0 0 35px var(--glow-color);
+    }
+
+    /* Pulsing / Blinking Neon Glow */
+    .blinking-neon {
+      animation: neonPulse var(--blink-speed) ease-in-out infinite;
+    }
+
+    @keyframes neonPulse {
+      0%, 100% {
+        filter: drop-shadow(0 0 16px var(--glow-soft)) drop-shadow(0 0 45px var(--glow-soft));
+        opacity: 1;
+      }
+      50% {
+        filter: drop-shadow(0 0 35px var(--glow-color)) drop-shadow(0 0 85px var(--glow-color));
+        opacity: 0.94;
+      }
+    }
+
+    .strobe-neon {
+      animation: neonFlicker 1.8s infinite;
+    }
+
+    @keyframes neonFlicker {
+      0%, 19.9%, 22%, 62.9%, 64%, 64.9%, 70%, 100% {
+        opacity: 1;
+        filter: drop-shadow(0 0 24px var(--glow-color)) drop-shadow(0 0 60px var(--glow-color));
+      }
+      20%, 21.9%, 63%, 63.9%, 65%, 69.9% {
+        opacity: 0.78;
+        filter: drop-shadow(0 0 8px var(--glow-soft));
+      }
+    }
+
+    /* ========================================================
+       DYNAMIC 3D KINETIC TRANSITIONS (NEVER OVERWRITES PARENT 3D RIG)
+       ======================================================== */
+    .dynamic-slide-exit-next {
+      animation: dynamicExitNext 0.42s cubic-bezier(0.7, 0, 0.3, 1) forwards;
+    }
+    .dynamic-slide-enter-next {
+      animation: dynamicEnterNext 0.52s cubic-bezier(0.1, 0.9, 0.2, 1) forwards;
+    }
+    .dynamic-slide-exit-prev {
+      animation: dynamicExitPrev 0.42s cubic-bezier(0.7, 0, 0.3, 1) forwards;
+    }
+    .dynamic-slide-enter-prev {
+      animation: dynamicEnterPrev 0.52s cubic-bezier(0.1, 0.9, 0.2, 1) forwards;
+    }
+
+    @keyframes dynamicExitNext {
+      0% { opacity: 1; filter: blur(0px); transform: translateZ(0) translateX(0) scale(1); }
+      100% { opacity: 0; filter: blur(18px); transform: translateZ(-160px) translateX(-90px) rotateY(-8deg) scale(0.9); }
+    }
+    @keyframes dynamicEnterNext {
+      0% { opacity: 0; filter: blur(20px); transform: translateZ(-160px) translateX(90px) rotateY(8deg) scale(0.9); }
+      100% { opacity: 1; filter: blur(0px); transform: translateZ(0) translateX(0) rotateY(0deg) scale(1); }
+    }
+    @keyframes dynamicExitPrev {
+      0% { opacity: 1; filter: blur(0px); transform: translateZ(0) translateX(0) scale(1); }
+      100% { opacity: 0; filter: blur(18px); transform: translateZ(-160px) translateX(90px) rotateY(8deg) scale(0.9); }
+    }
+    @keyframes dynamicEnterPrev {
+      0% { opacity: 0; filter: blur(20px); transform: translateZ(-160px) translateX(-90px) rotateY(-8deg) scale(0.9); }
+      100% { opacity: 1; filter: blur(0px); transform: translateZ(0) translateX(0) rotateY(0deg) scale(1); }
+    }
+
+    /* Navigation Indicator / Quick Dots */
+    .slides-nav-bar {
+      position: absolute;
+      bottom: 18px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      z-index: 15;
+      background: rgba(18, 18, 28, 0.75);
+      backdrop-filter: blur(16px);
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      border-radius: 9999px;
+      padding: 7px 18px;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+    }
+
+    .nav-arrow-btn {
+      background: transparent;
+      border: none;
+      color: #ffffff;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 30px;
+      height: 30px;
+      border-radius: 50%;
+      transition: all 0.2s ease;
+    }
+    .nav-arrow-btn:hover {
+      background: rgba(255, 255, 255, 0.2);
+      color: var(--glow-color);
+      transform: scale(1.15);
+    }
+
+    .dots-container {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      max-width: 260px;
+      overflow-x: auto;
+      padding: 4px;
+      scrollbar-width: none;
+    }
+    .dots-container::-webkit-scrollbar { display: none; }
+
+    .nav-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: rgba(255, 255, 255, 0.3);
+      border: none;
+      cursor: pointer;
+      transition: all 0.3s ease;
+    }
+    .nav-dot.active {
+      width: 26px;
+      border-radius: 9999px;
+      background: var(--glow-color);
+      box-shadow: 0 0 14px var(--glow-color);
+    }
+
+    .slide-counter-badge {
+      font-size: 0.8rem;
+      font-weight: 600;
+      color: rgba(255, 255, 255, 0.85);
+      min-width: 45px;
+      text-align: center;
+    }
+
+    /* Top Navigation Header */
+    .top-header {
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 70px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 30px;
+      z-index: 20;
+      pointer-events: none;
+    }
+
+    .top-header > * {
+      pointer-events: auto;
+    }
+
+    .brand-title {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-size: 1.25rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      color: #ffffff;
+      text-shadow: 0 0 15px var(--glow-soft);
+    }
+
+    .brand-badge {
+      font-size: 0.7rem;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      padding: 3px 8px;
+      border-radius: 6px;
+      background: var(--glow-soft);
+      border: 1px solid var(--glow-color);
+      color: #fff;
+    }
+
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .glow-btn {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.25);
+      color: #ffffff;
+      padding: 8px 16px;
+      border-radius: 12px;
+      font-family: inherit;
+      font-size: 0.88rem;
+      font-weight: 600;
+      cursor: pointer;
+      backdrop-filter: blur(12px);
+      transition: all 0.25s ease;
+      box-shadow: 0 4px 15px rgba(0, 0, 0, 0.3);
+    }
+
+    .glow-btn:hover {
+      background: var(--glow-soft);
+      border-color: var(--glow-color);
+      box-shadow: 0 0 20px var(--glow-soft);
+      transform: translateY(-2px);
+    }
+
+    .glow-btn.primary {
+      background: linear-gradient(135deg, hsla(var(--theme-hue), 85%, 60%, 0.85), hsla(var(--theme-hue), 90%, 40%, 0.85));
+      border-color: rgba(255, 255, 255, 0.5);
+      box-shadow: 0 0 25px var(--glow-soft);
+    }
+
+    .glow-btn.primary:hover {
+      box-shadow: 0 0 35px var(--glow-color);
+      transform: translateY(-2px) scale(1.02);
+    }
+
+    /* Floating Studio Control Drawer */
+    .control-panel-drawer {
+      position: absolute;
+      right: 25px;
+      top: 75px;
+      width: 395px;
+      max-height: calc(100vh - 95px);
+      background: rgba(14, 14, 22, 0.92);
+      backdrop-filter: blur(32px);
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      border-radius: 24px;
+      padding: 20px;
+      z-index: 30;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.85), 0 0 30px rgba(0,0,0,0.5);
+      overflow-y: auto;
+      scrollbar-width: thin;
+      scrollbar-color: rgba(255,255,255,0.2) transparent;
+      transition: transform 0.4s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.3s ease;
+    }
+
+    .control-panel-drawer.collapsed {
+      transform: translateX(440px);
       opacity: 0;
       pointer-events: none;
-      z-index: 40;
-      transition: opacity 0.18s ease-out;
     }
 
-    #flash-overlay.flash {
-      opacity: 0.75;
+    .panel-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+      padding-bottom: 10px;
     }
 
-    #status-toast {
-      position: fixed;
-      top: 54px;
-      left: 50%;
-      transform: translateX(-50%);
-      z-index: 20;
-      background: rgba(15, 23, 42, 0.95);
-      border: 1px solid var(--border);
-      color: var(--text);
-      padding: 8px 14px;
-      border-radius: 10px;
-      font-size: 12px;
-      display: none;
-      max-width: 90%;
+    .panel-title {
+      font-size: 1.05rem;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .section-title {
+      font-size: 0.8rem;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: rgba(255, 255, 255, 0.6);
+      margin-bottom: 7px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .control-group {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      background: rgba(255, 255, 255, 0.035);
+      padding: 12px;
+      border-radius: 14px;
+      border: 1px solid rgba(255, 255, 255, 0.07);
+    }
+
+    .control-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 0.84rem;
+      color: rgba(255, 255, 255, 0.88);
+    }
+
+    input[type="range"] {
+      -webkit-appearance: none;
+      width: 100%;
+      height: 6px;
+      background: rgba(255, 255, 255, 0.15);
+      border-radius: 6px;
+      outline: none;
+      cursor: pointer;
+    }
+
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: #ffffff;
+      box-shadow: 0 0 10px var(--glow-color);
+      cursor: pointer;
+      transition: transform 0.15s ease;
+    }
+
+    input[type="range"]::-webkit-slider-thumb:hover {
+      transform: scale(1.25);
+    }
+
+    .btn-group {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .pill-tab-btn {
+      flex: 1;
+      padding: 6px 10px;
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      border-radius: 8px;
+      color: #fff;
+      font-size: 0.78rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.2s ease;
       text-align: center;
     }
 
-    #file-input {
-      display: none;
+    .pill-tab-btn:hover, .pill-tab-btn.active {
+      background: var(--glow-color);
+      border-color: #fff;
+      box-shadow: 0 0 12px var(--glow-soft);
     }
 
-    .brand-watermark {
-      position: fixed;
-      top: 54px;
-      right: 12px;
-      z-index: 9;
+    .color-swatches {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .swatch-btn {
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      border: 2px solid transparent;
+      cursor: pointer;
+      transition: transform 0.2s ease, border-color 0.2s ease;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.4);
+    }
+    .swatch-btn:hover { transform: scale(1.2); }
+    .swatch-btn.active {
+      border-color: #ffffff;
+      transform: scale(1.15);
+      box-shadow: 0 0 12px currentColor;
+    }
+
+    .slide-items-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      max-height: 150px;
+      overflow-y: auto;
+      padding-right: 4px;
+    }
+
+    .slide-item-card {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      border-radius: 12px;
+      padding: 8px 12px;
+      cursor: pointer;
+      transition: all 0.2s ease;
+    }
+
+    .slide-item-card:hover, .slide-item-card.active {
+      background: rgba(255, 255, 255, 0.12);
+      border-color: var(--glow-color);
+      box-shadow: 0 0 12px var(--glow-soft);
+    }
+
+    .slide-item-text {
+      font-size: 0.85rem;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 200px;
+    }
+
+    .slide-item-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .icon-action-btn {
+      background: transparent;
+      border: none;
+      color: rgba(255, 255, 255, 0.6);
+      cursor: pointer;
+      padding: 4px;
+      border-radius: 6px;
+      transition: color 0.2s ease;
+    }
+    .icon-action-btn:hover { color: #ff5e5e; }
+
+    .glass-input {
+      width: 100%;
+      background: rgba(255, 255, 255, 0.07);
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      border-radius: 10px;
+      padding: 8px 12px;
+      color: #ffffff;
+      font-family: inherit;
+      font-size: 0.88rem;
+      outline: none;
+      transition: border-color 0.2s ease;
+    }
+    .glass-input:focus {
+      border-color: var(--glow-color);
+      box-shadow: 0 0 12px var(--glow-soft);
+    }
+
+    .toggle-wrapper {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      cursor: pointer;
+    }
+
+    .switch {
+      position: relative;
+      display: inline-block;
+      width: 44px;
+      height: 24px;
+    }
+    .switch input { opacity: 0; width: 0; height: 0; }
+    .slider {
+      position: absolute;
+      cursor: pointer;
+      inset: 0;
+      background-color: rgba(255, 255, 255, 0.2);
+      transition: .3s;
+      border-radius: 24px;
+    }
+    .slider:before {
+      position: absolute;
+      content: "";
+      height: 18px;
+      width: 18px;
+      left: 3px;
+      bottom: 3px;
+      background-color: white;
+      transition: .3s;
+      border-radius: 50%;
+    }
+    input:checked + .slider { background-color: var(--glow-color); }
+    input:checked + .slider:before { transform: translateX(20px); }
+
+    .upload-box {
+      border: 1.5px dashed rgba(255, 255, 255, 0.3);
+      border-radius: 14px;
+      padding: 12px;
+      text-align: center;
+      cursor: pointer;
+      background: rgba(255, 255, 255, 0.03);
+      transition: all 0.25s ease;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .upload-box:hover {
+      border-color: var(--glow-color);
+      background: rgba(255, 255, 255, 0.08);
+      box-shadow: 0 0 15px var(--glow-soft);
+    }
+
+    .upload-box p {
+      font-size: 0.8rem;
+      color: rgba(255, 255, 255, 0.7);
+    }
+
+    .hints-footer {
+      position: absolute;
+      bottom: 12px;
+      left: 30px;
+      font-size: 0.75rem;
+      color: rgba(255, 255, 255, 0.45);
+      z-index: 10;
+      display: flex;
+      gap: 15px;
       pointer-events: none;
-      user-select: none;
-      font-size: 10px;
-      font-weight: 500;
-      letter-spacing: 0.4px;
-      color: rgba(255, 255, 255, 0.34);
-      text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+    }
+
+    .keyboard-badge {
+      background: rgba(255, 255, 255, 0.12);
+      padding: 2px 6px;
+      border-radius: 4px;
+      font-size: 0.7rem;
+      color: #fff;
+    }
+
+    #file-upload-input { display: none; }
+
+    /* Recording HUD & Modals */
+    .record-btn {
+      background: rgba(255, 71, 87, 0.16);
+      border-color: rgba(255, 71, 87, 0.45);
+      color: #fff;
+    }
+    .record-btn:hover {
+      background: rgba(255, 71, 87, 0.35);
+      border-color: #ff4757;
+      box-shadow: 0 0 25px rgba(255, 71, 87, 0.6);
+      transform: translateY(-2px);
+    }
+
+    .recording-hud-bar {
+      position: fixed;
+      top: 24px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(12, 12, 22, 0.92);
+      border: 2px solid #ff4757;
+      box-shadow: 0 10px 40px rgba(255, 71, 87, 0.4), 0 0 30px rgba(0,0,0,0.8);
+      backdrop-filter: blur(24px);
+      border-radius: 9999px;
+      padding: 8px 22px;
+      display: none;
+      align-items: center;
+      gap: 16px;
+      z-index: 2000;
+    }
+    .recording-hud-bar.active {
+      display: flex;
+      animation: recHudPulse 2s infinite alternate;
+    }
+    @keyframes recHudPulse {
+      0% { box-shadow: 0 10px 30px rgba(255, 71, 87, 0.3); }
+      100% { box-shadow: 0 10px 45px rgba(255, 71, 87, 0.6), 0 0 20px #ff4757; }
+    }
+
+    .rec-blinking-circle {
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: #ff4757;
+      box-shadow: 0 0 12px #ff4757;
+      animation: blinkRec 1s ease-in-out infinite alternate;
+    }
+    @keyframes blinkRec {
+      0% { opacity: 0.3; transform: scale(0.85); }
+      100% { opacity: 1; transform: scale(1.2); }
+    }
+
+    .rec-label-badge {
+      font-size: 0.75rem;
+      font-weight: 800;
+      color: #ff4757;
+      letter-spacing: 0.08em;
+    }
+
+    .rec-time-text {
+      font-family: monospace;
+      font-size: 1.2rem;
+      font-weight: 700;
+      color: #ffffff;
+      letter-spacing: 0.06em;
+    }
+
+    .btn-rec-stop-hud {
+      background: #ff4757;
+      border: none;
+      border-radius: 9999px;
+      color: #fff;
+      font-family: inherit;
+      font-size: 0.85rem;
+      font-weight: 700;
+      padding: 7px 18px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      box-shadow: 0 0 16px rgba(255, 71, 87, 0.6);
+      transition: all 0.2s ease;
+    }
+    .btn-rec-stop-hud:hover {
+      background: #ff2e44;
+      transform: scale(1.05);
+      box-shadow: 0 0 24px #ff4757;
+    }
+
+    /* Video Modal */
+    .video-modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(5, 5, 10, 0.88);
+      backdrop-filter: blur(18px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 3000;
+    }
+    .video-modal-backdrop.open {
+      display: flex;
+    }
+    .video-modal-content {
+      background: rgba(16, 16, 28, 0.96);
+      border: 2px solid var(--glow-color);
+      box-shadow: 0 20px 60px rgba(0,0,0,0.8), 0 0 40px var(--glow-soft);
+      border-radius: 28px;
+      width: min(720px, 94vw);
+      padding: 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      animation: modalSlideUp 0.35s cubic-bezier(0.2, 0.8, 0.2, 1);
+    }
+    @keyframes modalSlideUp {
+      0% { opacity: 0; transform: translateY(40px) scale(0.95); }
+      100% { opacity: 1; transform: translateY(0) scale(1); }
+    }
+
+    .video-preview-player {
+      width: 100%;
+      max-height: 380px;
+      border-radius: 18px;
+      background: #000;
+      outline: none;
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      box-shadow: 0 12px 35px rgba(0,0,0,0.6);
+    }
+
+    /* Pure Clean Recording Mode: Absolutely NO recording bar, NO header, NO controls in video! */
+    body.recording-pure-clean .recording-hud-bar,
+    body.recording-pure-clean .top-header,
+    body.recording-pure-clean .control-panel-drawer,
+    body.recording-pure-clean .slides-nav-bar,
+    body.recording-pure-clean .hints-footer {
+      display: none !important;
+      opacity: 0 !important;
+      pointer-events: none !important;
+    }
+
+    /* Subtle discrete recording indicator only in non-pure mode or small corner */
+    .clean-rec-toast {
+      position: fixed;
+      bottom: 20px;
+      right: 20px;
+      background: rgba(14, 14, 24, 0.9);
+      border: 1.5px solid #ff4757;
+      border-radius: 9999px;
+      padding: 6px 14px;
+      color: #fff;
+      font-size: 0.78rem;
+      font-weight: 600;
+      display: none;
+      align-items: center;
+      gap: 8px;
+      z-index: 9999;
+      box-shadow: 0 4px 20px rgba(0,0,0,0.8);
+      animation: fadeInToast 0.3s ease;
+    }
+    @keyframes fadeInToast {
+      from { opacity: 0; transform: translateY(10px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    /* Cinema Mode */
+    body.cinema-mode .top-header,
+    body.cinema-mode .control-panel-drawer,
+    body.cinema-mode .hints-footer {
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.4s ease;
+    }
+
+    /* ========================================================
+       TRANSPARENT 3D GROUND PLANE WITH REALISTIC SHADOW / SHADE
+       ======================================================== */
+    .ground-plane-wrapper {
+      position: absolute;
+      bottom: var(--floor-y);
+      left: 50%;
+      transform: translateX(-50%) translateZ(var(--floor-z)) rotateX(var(--floor-tilt));
+      width: min(980px, 96vw);
+      height: 260px;
+      transform-style: preserve-3d;
+      pointer-events: none;
+      z-index: 0;
+      transition: opacity 0.25s ease;
+    }
+
+    .ground-plane-wrapper.hidden-floor {
+      opacity: 0;
+      visibility: hidden;
+    }
+
+    .ground-glass-plane {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      border-radius: 36px;
+      background: linear-gradient(180deg,
+        rgba(255, 255, 255, var(--floor-opacity)) 0%,
+        rgba(255, 255, 255, calc(var(--floor-opacity) * 0.35)) 45%,
+        rgba(255, 255, 255, 0.01) 100%);
+      backdrop-filter: blur(8px) saturate(140%);
+      -webkit-backdrop-filter: blur(8px) saturate(140%);
+      border-top: 1.5px solid rgba(255, 255, 255, 0.32);
+      border-left: 1px solid rgba(255, 255, 255, 0.12);
+      border-right: 1px solid rgba(255, 255, 255, 0.12);
+      box-shadow:
+        inset 0 2px 12px rgba(255, 255, 255, 0.15),
+        0 25px 60px rgba(0, 0, 0, 0.45);
+      overflow: hidden;
+    }
+
+    .ground-glass-plane::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background-image:
+        linear-gradient(rgba(255, 255, 255, 0.04) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(255, 255, 255, 0.04) 1px, transparent 1px);
+      background-size: 48px 48px;
+      mask-image: radial-gradient(ellipse at center, black 25%, transparent 78%);
+      -webkit-mask-image: radial-gradient(ellipse at center, black 25%, transparent 78%);
+    }
+
+    .ground-shadow-blob {
+      position: absolute;
+      top: 28px;
+      left: 8%;
+      right: 8%;
+      height: 115px;
+      border-radius: 50%;
+      background: radial-gradient(ellipse at center,
+        rgba(0, 0, 0, 0.78) 0%,
+        rgba(0, 0, 0, 0.42) 48%,
+        transparent 75%);
+      filter: blur(22px);
+      pointer-events: none;
+    }
+
+    .ground-glow-shade {
+      position: absolute;
+      top: 42px;
+      left: 16%;
+      right: 16%;
+      height: 85px;
+      border-radius: 50%;
+      background: radial-gradient(ellipse at center, var(--glow-soft) 0%, transparent 72%);
+      filter: blur(28px);
+      opacity: calc(0.75 * var(--glow-intensity));
+      pointer-events: none;
+    }
+
+    /* ========================================================
+       TRANSPARENT LIQUID GLASS ARROW CURSOR UI (LIGHTWEIGHT)
+       ======================================================== */
+    @media (pointer: fine) {
+      *, *::before, *::after {
+        cursor: none !important;
+      }
+    }
+
+    .glass-cursor {
+      position: fixed;
+      top: -100px;
+      left: -100px;
+      width: 24px;
+      height: 24px;
+      pointer-events: none;
+      z-index: 99999;
+      transform-origin: top left;
+      transform: translate3d(0, 0, 0) scale(1);
+      filter: drop-shadow(0 0 6px var(--glow-soft)) drop-shadow(0 2px 5px rgba(0, 0, 0, 0.45));
+      transition: transform 0.12s ease, filter 0.15s ease, opacity 0.15s ease;
+    }
+
+    .glass-cursor svg {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    .glass-cursor.hovering {
+      transform: scale(1.15);
+      filter: drop-shadow(0 0 12px var(--glow-color)) drop-shadow(0 2px 6px rgba(0, 0, 0, 0.5));
+    }
+
+    .glass-cursor.clicking {
+      transform: scale(0.88);
     }
   </style>
 </head>
 <body>
-  <video id="camera-feed" autoplay playsinline muted></video>
-  <canvas id="three-canvas"></canvas>
 
-  <div class="top-bar">
-    <div class="badge" id="model-name">No model loaded</div>
-    <div class="top-actions">
-      <button class="btn btn-sci" id="fx-toggle-btn">Sci-Fi FX</button>
-      <button class="btn" id="reset-btn">Reset</button>
+  <!-- Transparent Liquid Glass Arrow Cursor -->
+  <div class="glass-cursor" id="glass-cursor">
+    <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <path d="M4 2.5L20 12.2L12.6 13.8L9.2 20.8L4 2.5Z"
+            fill="rgba(255, 255, 255, 0.22)"
+            stroke="rgba(255, 255, 255, 0.92)"
+            stroke-width="1.5"
+            stroke-linejoin="round"/>
+      <path d="M5.5 4.8L16.5 11.4"
+            stroke="rgba(255, 255, 255, 0.55)"
+            stroke-width="0.9"
+            stroke-linecap="round"/>
+    </svg>
+  </div>
+
+  <!-- Discreet Toast during Clean Recording (Fades out quickly) -->
+  <div class="clean-rec-toast" id="clean-rec-toast">
+    <div class="rec-blinking-circle" style="width: 10px; height: 10px;"></div>
+    <span>Recording Started! Press <strong>ESC</strong> or <strong>R</strong> to Stop</span>
+  </div>
+
+  <!-- Recording Setup Modal (Clean Mode & Duration Settings) -->
+  <div class="video-modal-backdrop" id="rec-setup-modal">
+    <div class="video-modal-content" style="max-width: 540px;">
+      <div class="panel-header" style="border-bottom: 1px solid rgba(255,255,255,0.15); padding-bottom: 12px;">
+        <div class="panel-title" style="color: #fff; font-size: 1.15rem;">
+          <i data-lucide="video" style="color: #ff4757;"></i>
+          <span>Clean MP4 Video Recording</span>
+        </div>
+        <button class="icon-action-btn" id="btn-close-setup-modal" style="color: #fff;">
+          <i data-lucide="x"></i>
+        </button>
+      </div>
+
+      <div style="font-size: 0.88rem; color: rgba(255,255,255,0.8); line-height: 1.5; background: rgba(255, 71, 87, 0.1); border: 1px solid rgba(255, 71, 87, 0.35); border-radius: 14px; padding: 12px;">
+        <strong style="color: #ff6b81; display: block; margin-bottom: 4px;">🎬 100% Clean Video (No Bars & No Browser Chrome):</strong>
+        ویڈیو میں ریکارڈنگ بار اور براؤزر کے ٹیبز کو چھپانے کے لیے نیچے دیے گئے آپشنز خودکار طور پر آن ہیں:
+      </div>
+
+      <!-- Settings Checkboxes -->
+      <div style="display: flex; flex-direction: column; gap: 10px; margin-top: 4px;">
+        <label class="toggle-wrapper" style="background: rgba(255,255,255,0.04); padding: 10px 14px; border-radius: 12px;">
+          <div>
+            <strong style="font-size: 0.9rem; color: #fff;">🚫 Hide Recording Bar from Video</strong>
+            <p style="font-size: 0.75rem; color: rgba(255,255,255,0.6);">ریکارڈنگ بار ویڈیو میں بالکل نظر نہیں آئے گی (Pure Clean Scene)</p>
+          </div>
+          <div class="switch">
+            <input type="checkbox" id="check-hide-rec-bar" checked>
+            <span class="slider"></span>
+          </div>
+        </label>
+
+        <label class="toggle-wrapper" style="background: rgba(255,255,255,0.04); padding: 10px 14px; border-radius: 12px;">
+          <div>
+            <strong style="font-size: 0.9rem; color: #fff;">🖥️ Fullscreen Mode (Removes Browser Tabs & URL bar)</strong>
+            <p style="font-size: 0.75rem; color: rgba(255,255,255,0.6);">براؤزر کا ایڈریس بار اور ونڈو بالکل غائب ہو جائے گی</p>
+          </div>
+          <div class="switch">
+            <input type="checkbox" id="check-auto-fullscreen" checked>
+            <span class="slider"></span>
+          </div>
+        </label>
+
+        <label class="toggle-wrapper" style="background: rgba(255,255,255,0.04); padding: 10px 14px; border-radius: 12px;">
+          <div>
+            <strong style="font-size: 0.9rem; color: #fff;">🔄 Auto-Play Slides during Record</strong>
+            <p style="font-size: 0.75rem; color: rgba(255,255,255,0.6);">اگر آف ہو تو سلائیڈ خود تبدیل نہیں ہوگی (صرف آپ کے کلک پر آگے بڑھے گی)</p>
+          </div>
+          <div class="switch">
+            <input type="checkbox" id="check-auto-slides">
+            <span class="slider"></span>
+          </div>
+        </label>
+      </div>
+
+      <!-- Duration Selector -->
+      <div style="display: flex; flex-direction: column; gap: 6px; margin-top: 4px;">
+        <label style="font-size: 0.85rem; color: rgba(255,255,255,0.8); font-weight: 600;">Select Video Duration:</label>
+        <div class="btn-group" id="rec-duration-group">
+          <button class="pill-tab-btn" data-sec="5">5 Seconds</button>
+          <button class="pill-tab-btn active" data-sec="10">10s (Recommended)</button>
+          <button class="pill-tab-btn" data-sec="15">15 Seconds</button>
+          <button class="pill-tab-btn" data-sec="0">Manual (Press ESC/R)</button>
+        </div>
+      </div>
+
+      <div style="display: flex; gap: 10px; justify-content: flex-end; margin-top: 10px;">
+        <button class="glow-btn" id="btn-cancel-setup">Cancel</button>
+        <button class="glow-btn primary" id="btn-confirm-start-rec" style="background: #ff4757; border-color: #ff6b81; font-weight: 700;">
+          <i data-lucide="circle" style="fill: #fff; width: 14px; height: 14px;"></i>
+          <span>Start Clean Recording</span>
+        </button>
+      </div>
     </div>
   </div>
 
-  <div id="rec-badge">● REC <span id="rec-timer">00:00</span></div>
-  <div class="brand-watermark">presented by Ar.Naveed</div>
-  <div id="flash-overlay"></div>
-  <div id="status-toast"></div>
+  <!-- Floating Active Recording HUD Bar (Only shown if user unchecks Pure Clean) -->
+  <div class="recording-hud-bar" id="recording-hud">
+    <div class="rec-blinking-circle"></div>
+    <span class="rec-label-badge">REC</span>
+    <span class="rec-time-text" id="rec-timer-display">00:00</span>
+    <button class="btn-rec-stop-hud" id="btn-stop-record-hud">
+      <i data-lucide="square" style="width: 13px; height: 13px; fill: currentColor;"></i>
+      <span>Stop & Save MP4</span>
+    </button>
+  </div>
 
-  <div id="empty-state">
-    <div class="upload-card">
-      <h1>GLB AR/VR Sci-Fi Viewer</h1>
-      <p>
-        Upload any <strong>.glb</strong> or <strong>.gltf</strong> model to view over live camera, record MP4/photo, and apply Sci-Fi Laser Cut, Edge Glow, Blink, Wireframe &amp; Hologram effects.
-      </p>
-      <button class="btn btn-primary" id="hero-upload-btn" style="width: 100%; justify-content: center; padding: 12px;">
-        Choose .GLB Model
+  <!-- Video Preview & Download Modal -->
+  <div class="video-modal-backdrop" id="video-modal-backdrop">
+    <div class="video-modal-content">
+      <div class="panel-header" style="border-bottom: 1px solid rgba(255,255,255,0.15); padding-bottom: 12px;">
+        <div class="panel-title" style="color: #fff; font-size: 1.15rem;">
+          <i data-lucide="film" style="color: var(--glow-color);"></i>
+          <span>Recording Complete! (MP4 Video)</span>
+        </div>
+        <button class="icon-action-btn" id="btn-close-video-modal" style="color: #fff;">
+          <i data-lucide="x"></i>
+        </button>
+      </div>
+      <video id="modal-video-preview" class="video-preview-player" controls autoplay loop></video>
+      <div style="display: flex; gap: 12px; justify-content: flex-end; margin-top: 6px; flex-wrap: wrap;">
+        <a id="btn-download-mp4" class="glow-btn primary" style="text-decoration: none;" download="aura-3d-slideshow.mp4">
+          <i data-lucide="download"></i>
+          <span>Download MP4 Video</span>
+        </a>
+        <button class="glow-btn" id="btn-rec-again">
+          <i data-lucide="rotate-ccw"></i>
+          <span>Record Again</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Background Animated Particle Canvas -->
+  <canvas id="motion-canvas"></canvas>
+
+  <!-- 3D Studio Lighting Environment -->
+  <div class="studio-environment">
+    <div class="ambient-pillar-left"></div>
+    <div class="ambient-pillar-right"></div>
+    <div class="studio-floor"></div>
+    <div id="floor-glow" class="floor-glow-reflection"></div>
+  </div>
+
+  <!-- Top Navigation Header -->
+  <header class="top-header">
+    <div class="brand-title">
+      <i data-lucide="sparkles" style="color: var(--glow-color);"></i>
+      <span>AURA 3D STUDIO</span>
+      <span class="brand-badge">Liquid Glass 3D</span>
+    </div>
+
+    <div class="header-actions">
+      <!-- Record Feature Button -->
+      <button class="glow-btn record-btn" id="btn-start-record" title="Record Screen in 60fps MP4">
+        <i data-lucide="video" style="color: #ff4757;"></i>
+        <span>Record MP4</span>
+      </button>
+
+      <a class="glow-btn" href="./ar-vr-mobile.html" title="Open Mobile AR & VR Mode" style="text-decoration: none; border-color: rgba(6, 182, 212, 0.55); background: rgba(6, 182, 212, 0.14);">
+        <i data-lucide="glasses" style="color: #06b6d4;"></i>
+        <span>AR / VR Mobile</span>
+      </a>
+
+      <button class="glow-btn primary" id="btn-add-slide" title="Nayi Slide Bar add karein">
+        <i data-lucide="plus-circle"></i>
+        <span>New Bar (+Slide)</span>
+      </button>
+
+      <button class="glow-btn" id="btn-toggle-panel" title="Settings / Controls kholein">
+        <i data-lucide="sliders-horizontal"></i>
+        <span>3D & Transform Controls</span>
+      </button>
+
+      <button class="glow-btn" id="btn-cinema-mode" title="Press 'H' or Click to Hide Controls">
+        <i data-lucide="maximize-2"></i>
+        <span>Cinema Mode</span>
       </button>
     </div>
-  </div>
+  </header>
 
-  <div class="bottom-dock">
-    <!-- Sci-Fi FX Drawer -->
-    <div class="controls-row fx-panel" id="fx-panel">
-      <div class="slider-row">
-        <span style="color: #67e8f9; font-weight: 600;">Laser Reveal</span>
-        <input type="range" class="sci-range" id="laser-slider" min="0" max="100" step="1" value="100" />
-        <span id="laser-val">100%</span>
+  <!-- 3D Central Stage Viewport -->
+  <main class="viewport-3d" id="viewport-stage">
+    
+    <!-- 1. DEDICATED 3D ROTATION RIG (HOLDS 3D ROTATION PERMANENTLY ACROSS ALL SLIDES) -->
+    <div class="scene-3d-rig" id="scene-3d-rig">
+
+      <!-- FLOATING ORBITAL ICONS / BADGES IN 3D SPACE (USER REQUEST) -->
+      <div class="floating-orb-badge orb-top-right" id="floating-orb-1" title="Click to cycle floating icon">
+        <div class="orb-glass-body">
+          <i data-lucide="sparkles" id="orb-icon-1" style="width: 20px; height: 20px; color: var(--glow-color);"></i>
+          <span id="orb-label-1">Floating 3D</span>
+        </div>
       </div>
-      <div class="slider-row">
-        <span style="color: #67e8f9; font-weight: 600;">Hologram</span>
-        <input type="range" class="sci-range" id="holo-slider" min="1" max="100" step="1" value="65" />
-        <span id="holo-val">65</span>
+
+      <div class="floating-orb-badge orb-bottom-left" id="floating-orb-2" title="Click to cycle status">
+        <div class="orb-glass-body">
+          <i data-lucide="zap" id="orb-icon-2" style="width: 18px; height: 18px; color: #fff;"></i>
+          <span id="orb-label-2">Slide 1 Active</span>
+        </div>
       </div>
-      <div class="slider-row">
-        <span>Ground Shade</span>
-        <input type="range" id="shade-slider" min="0" max="100" step="1" value="55" />
-        <span id="shade-val">55%</span>
+
+      <!-- 2. GENTLE FLOATING BOBBING LAYER -->
+      <div class="scene-float-layer floating-anim" id="scene-float-layer">
+        
+        <!-- 3. STAGE ASSEMBLY WITH DYNAMIC SLIDE TRANSITIONS -->
+        <div class="stage-assembly" id="stage-assembly">
+
+          <!-- ========================================================
+               HYPER-REALISTIC LIQUID GLASS SHOWCASE CARD
+               ======================================================== -->
+          <div class="showcase-glass-card blinking-neon" id="showcase-card">
+            <!-- Glossy Glass Glare Overlay -->
+            <div class="glass-specular-gloss"></div>
+            <div class="glass-top-rim"></div>
+
+            <!-- Light Shimmer Streak -->
+            <div class="shimmer-sweep" id="shimmer-sweep-elem"></div>
+
+            <!-- Big Image / Video Viewport with Drag-to-Pan Support -->
+            <div class="showcase-image-viewport" id="showcase-img-viewport" title="Click or Drag media to Pan / Drop to upload">
+              <img src="" id="showcase-main-img" class="showcase-main-img" alt="Showcase Media">
+              <video id="showcase-main-video" class="showcase-main-img" autoplay muted loop playsinline style="display: none;"></video>
+              <div class="image-upload-overlay">
+                <i data-lucide="upload-cloud" style="width: 38px; height: 38px;"></i>
+                <span>Click or Drop Photo / Video to Upload</span>
+              </div>
+            </div>
+
+            <!-- Integrated Caption Bar (Directly Editable Text on Screen!) -->
+            <div class="showcase-caption-bar" id="showcase-caption-bar">
+              <div class="caption-left">
+                <div class="caption-avatar-box" id="avatar-trigger-btn" title="Click to upload custom photo or video">
+                  <img src="" id="badge-avatar-img" alt="Thumbnail">
+                  <video id="badge-avatar-video" autoplay muted loop playsinline style="display: none; width: 100%; height: 100%; object-fit: cover;"></video>
+                </div>
+                <div class="caption-text-block">
+                  <div class="caption-title" id="badge-title" contenteditable="true" spellcheck="false" title="Click to edit title directly">Motion Graphics</div>
+                  <div class="caption-subtitle" id="badge-sub" contenteditable="true" spellcheck="false" title="Click to edit subtitle directly">Kinetic Animations</div>
+                </div>
+              </div>
+
+              <div class="caption-right">
+                <button class="badge-action-pill" id="btn-auto-fit-pic" title="Auto-Fit Media to Screen Aspect Ratio">
+                  <i data-lucide="maximize" style="width: 14px; height: 14px;"></i>
+                  <span>Auto Fit</span>
+                </button>
+                <button class="badge-action-pill" id="btn-upload-pic-badge" title="Upload custom photo">
+                  <i data-lucide="image-plus" style="width: 14px; height: 14px;"></i>
+                  <span>Upload Photo</span>
+                </button>
+                <button class="badge-action-pill" id="btn-upload-video-badge" title="Upload custom video">
+                  <i data-lucide="film" style="width: 14px; height: 14px;"></i>
+                  <span>Upload Video</span>
+                </button>
+                <button class="badge-action-pill" id="btn-toggle-video-play" title="Start or Pause Video" style="display: none; background: rgba(16, 185, 129, 0.25); border-color: rgba(16, 185, 129, 0.7);">
+                  <i data-lucide="play" style="width: 14px; height: 14px;"></i>
+                  <span>Start Video</span>
+                </button>
+                <div class="badge-icon-btn" id="btn-badge-next" title="Next Slide">
+                  <i data-lucide="external-link" style="width: 18px; height: 18px;"></i>
+                </div>
+              </div>
+            </div>
+
+          </div>
+
+          <!-- ========================================================
+               LOWER 3D GLASS PILL SEARCH / CAPSULE BAR
+               ======================================================== -->
+          <div class="capsule-wrapper" id="capsule-container">
+            <div class="glass-pill-bar" id="glass-bar">
+              <div class="pill-content">
+                <!-- Text Area (Directly Editable) -->
+                <div class="pill-text-wrapper" id="pill-text-wrapper" title="Double click to edit text directly">
+                  <div class="pill-text-main" id="display-title" contenteditable="true" spellcheck="false">Search here...</div>
+                  <div class="pill-text-sub" id="display-subtitle" contenteditable="true" spellcheck="false">Glassmorphism Futuristic Capsule Interface</div>
+                </div>
+
+                <!-- Divider & Action Icon -->
+                <div class="pill-action-area">
+                  <div class="pill-divider"></div>
+                  <div class="pill-icon-box" id="pill-icon-button" title="Click to go to Next Slide">
+                    <i data-lucide="search" id="pill-main-icon" style="width: 24px; height: 24px;"></i>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+        </div> <!-- /stage-assembly -->
+      </div> <!-- /scene-float-layer -->
+
+      <!-- 4. TRANSPARENT 3D GROUND PLANE WITH REALISTIC SHADOW / SHADE -->
+      <div class="ground-plane-wrapper">
+        <div class="ground-glass-plane">
+          <div class="ground-shadow-blob"></div>
+          <div class="ground-glow-shade"></div>
+        </div>
       </div>
-      <button class="btn btn-sci" id="edge-btn">Edge Glow</button>
-      <button class="btn btn-sci" id="blink-btn">Blink</button>
-      <button class="btn btn-sci" id="wire-btn">Wireframe</button>
-      <button class="btn btn-sci" id="holo-btn">Hologram</button>
+
+    </div> <!-- /scene-3d-rig -->
+
+    <!-- Quick Navigation Bar at Bottom -->
+    <div class="slides-nav-bar">
+      <button class="nav-arrow-btn" id="btn-prev-slide" title="Previous Slide (Left Arrow)">
+        <i data-lucide="chevron-left"></i>
+      </button>
+
+      <div class="dots-container" id="dots-container"></div>
+
+      <span class="slide-counter-badge" id="slide-counter">1 / 1</span>
+
+      <button class="nav-arrow-btn" id="btn-next-slide" title="Next Slide (Right Arrow)">
+        <i data-lucide="chevron-right"></i>
+      </button>
     </div>
 
-    <!-- Main Controls -->
-    <div class="controls-row">
-      <div class="slider-row">
-        <span>Scale</span>
-        <input type="range" id="scale-slider" min="0.1" max="3" step="0.05" value="1" />
-        <span id="scale-val">1.0x</span>
+  </main>
+
+  <!-- Side Studio Control Panel -->
+  <aside class="control-panel-drawer" id="control-drawer">
+    <div class="panel-header">
+      <div class="panel-title">
+        <i data-lucide="box" style="color: var(--glow-color);"></i>
+        <span>3D & Transform Studio</span>
       </div>
-      <button class="btn btn-primary" id="upload-btn">Upload GLB</button>
-      <button class="btn" id="cam-btn">Live Camera</button>
-      <button class="btn" id="move-btn" style="display: none;">Move</button>
-      <button class="btn" id="rotate-btn">Auto-Rotate</button>
-      <button class="btn" id="photo-btn">Photo</button>
-      <button class="btn btn-record" id="record-btn">Record MP4</button>
+      <button class="icon-action-btn" id="btn-close-drawer" style="color: #fff;">
+        <i data-lucide="x"></i>
+      </button>
     </div>
-  </div>
 
-  <input type="file" id="file-input" accept=".glb,.gltf,model/gltf-binary,model/gltf+json" />
+    <!-- 0. MP4 VIDEO RECORDING STUDIO (USER REQUEST) -->
+    <div class="control-group" style="background: rgba(255, 71, 87, 0.08); border-color: rgba(255, 71, 87, 0.35);">
+      <div class="section-title" style="color: #ff6b81;">
+        <i data-lucide="video" style="width: 14px; height: 14px;"></i>
+        <span>Video Recorder (MP4 Export)</span>
+        <span class="brand-badge" style="margin-left: auto; background: #ff4757; border-color: #ff6b81; color: #fff; font-size: 0.68rem;">60 FPS HD</span>
+      </div>
 
-  <script type="module">
-    import * as THREE from 'three';
-    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-    import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
-    import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
-    import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-    import * as Mp4Muxer from 'mp4-muxer';
+      <div class="control-row">
+        <span>Output Format:</span>
+        <span style="color: #10b981; font-weight: 700;">MP4 Video (.mp4)</span>
+      </div>
 
-    const canvas = document.getElementById('three-canvas');
-    const fileInput = document.getElementById('file-input');
-    const emptyState = document.getElementById('empty-state');
-    const modelNameBadge = document.getElementById('model-name');
-    const camFeed = document.getElementById('camera-feed');
-    const statusToast = document.getElementById('status-toast');
+      <label class="toggle-wrapper" style="margin-top: 6px;">
+        <span>Auto-Play Slides while Recording</span>
+        <div class="switch">
+          <input type="checkbox" id="toggle-rec-autoplay">
+          <span class="slider"></span>
+        </div>
+      </label>
 
-    const scaleSlider = document.getElementById('scale-slider');
-    const scaleVal = document.getElementById('scale-val');
-    const laserSlider = document.getElementById('laser-slider');
-    const laserVal = document.getElementById('laser-val');
-    const holoSlider = document.getElementById('holo-slider');
-    const holoVal = document.getElementById('holo-val');
-    const shadeSlider = document.getElementById('shade-slider');
-    const shadeVal = document.getElementById('shade-val');
+      <label class="toggle-wrapper" style="margin-top: 6px;">
+        <span>Auto-Hide UI (Cinema Mode during Record)</span>
+        <div class="switch">
+          <input type="checkbox" id="toggle-rec-clean" checked>
+          <span class="slider"></span>
+        </div>
+      </label>
 
-    const fxToggleBtn = document.getElementById('fx-toggle-btn');
-    const fxPanel = document.getElementById('fx-panel');
-    const edgeBtn = document.getElementById('edge-btn');
-    const blinkBtn = document.getElementById('blink-btn');
-    const wireBtn = document.getElementById('wire-btn');
-    const holoBtn = document.getElementById('holo-btn');
+      <button class="glow-btn" id="btn-drawer-record" style="width: 100%; justify-content: center; margin-top: 8px; background: #ff4757; border-color: #ff6b81; color: #fff; font-weight: 700; box-shadow: 0 0 15px rgba(255, 71, 87, 0.5);">
+        <i data-lucide="circle" style="width: 14px; height: 14px; fill: #fff;"></i>
+        <span>Start Recording (MP4)</span>
+      </button>
+    </div>
 
-    const camBtn = document.getElementById('cam-btn');
-    const moveBtn = document.getElementById('move-btn');
-    const rotateBtn = document.getElementById('rotate-btn');
-    const resetBtn = document.getElementById('reset-btn');
-    const photoBtn = document.getElementById('photo-btn');
-    const recordBtn = document.getElementById('record-btn');
-    const recBadge = document.getElementById('rec-badge');
-    const recTimerEl = document.getElementById('rec-timer');
-    const flashOverlay = document.getElementById('flash-overlay');
+    <!-- 1. PICTURE TRANSFORMATION & AUTO FIT -->
+    <div class="control-group">
+      <div class="section-title">
+        <i data-lucide="move" style="width: 14px; height: 14px;"></i>
+        <span>Picture Transformation & Screen Fit</span>
+        <span class="brand-badge" style="margin-left: auto; background: rgba(16, 185, 129, 0.2); border-color: #10b981; color: #10b981; font-size: 0.68rem;">All Slides</span>
+      </div>
 
-    function showToast(msg, duration = 3500) {
-      statusToast.textContent = msg;
-      statusToast.style.display = 'block';
-      clearTimeout(showToast._timer);
-      showToast._timer = setTimeout(() => {
-        statusToast.style.display = 'none';
-      }, duration);
+      <div class="control-row">
+        <span>Image Fit Mode:</span>
+      </div>
+      <div class="btn-group" id="fit-mode-group">
+        <button class="pill-tab-btn" data-fit="cover" title="Frame poora bhar jaye">Cover (Fill)</button>
+        <button class="pill-tab-btn active" data-fit="contain" title="Poori tasweer bina katey fit ho">Contain (Fit All)</button>
+        <button class="pill-tab-btn" id="btn-auto-aspect" title="Image ki original ratio par screen adjust karein">Auto Ratio</button>
+      </div>
+
+      <div class="control-row" style="margin-top: 6px;">
+        <span>Picture Zoom (Scale):</span>
+        <span id="val-img-scale">100%</span>
+      </div>
+      <input type="range" id="slider-img-scale" min="0.4" max="2.5" step="0.05" value="1.0">
+
+      <div class="control-row" style="margin-top: 6px;">
+        <span>Position X (Horizontal Pan):</span>
+        <span id="val-img-x">0px</span>
+      </div>
+      <input type="range" id="slider-img-x" min="-300" max="300" step="5" value="0">
+
+      <div class="control-row" style="margin-top: 6px;">
+        <span>Position Y (Vertical Pan):</span>
+        <span id="val-img-y">0px</span>
+      </div>
+      <input type="range" id="slider-img-y" min="-250" max="250" step="5" value="0">
+
+      <button class="glow-btn" id="btn-reset-img-transform" style="width: 100%; justify-content: center; margin-top: 4px; font-size: 0.8rem; padding: 6px;">
+        <i data-lucide="rotate-ccw" style="width: 14px; height: 14px;"></i>
+        <span>Reset Image Position & Zoom</span>
+      </button>
+    </div>
+
+    <!-- 2. 3D ROTATION & ANGLE CONTROLS (GLOBAL SYNC ACROSS ALL SLIDES) -->
+    <div class="control-group">
+      <div class="section-title">
+        <i data-lucide="rotate-3d" style="width: 14px; height: 14px;"></i>
+        <span>3D Rotation & Perspective View</span>
+        <span class="brand-badge" style="margin-left: auto; background: rgba(16, 185, 129, 0.2); border-color: #10b981; color: #10b981; font-size: 0.68rem;">Permanent 3D</span>
+      </div>
+
+      <div class="control-row">
+        <span>3D Presets:</span>
+      </div>
+      <div class="btn-group" id="rot-presets-group">
+        <button class="pill-tab-btn active" data-rx="16" data-ry="-14" data-rz="2" title="Futuristic Isometric 3D">Isometric 3D</button>
+        <button class="pill-tab-btn" data-rx="28" data-ry="0" data-rz="0" title="Tilted Tablet View">Tablet Angle</button>
+        <button class="pill-tab-btn" data-rx="12" data-ry="15" data-rz="-2" title="Right Angled">Dynamic Tilt</button>
+        <button class="pill-tab-btn" data-rx="0" data-ry="0" data-rz="0" title="Flat Front View">Front Flat</button>
+      </div>
+
+      <div class="control-row" style="margin-top: 6px;">
+        <span>Rotate X (Tilt Forward/Back):</span>
+        <span id="val-rot-x">16°</span>
+      </div>
+      <input type="range" id="slider-rot-x" min="-45" max="55" step="1" value="16">
+
+      <div class="control-row" style="margin-top: 6px;">
+        <span>Rotate Y (Turn Left/Right):</span>
+        <span id="val-rot-y">-14°</span>
+      </div>
+      <input type="range" id="slider-rot-y" min="-55" max="55" step="1" value="-14">
+
+      <div class="control-row" style="margin-top: 6px;">
+        <span>Rotate Z (Roll Angle):</span>
+        <span id="val-rot-z">2°</span>
+      </div>
+      <input type="range" id="slider-rot-z" min="-30" max="30" step="1" value="2">
+
+      <div class="control-row" style="margin-top: 6px;">
+        <span>Slide Bar 3D Depth (Z-Offset):</span>
+        <span id="val-bar-depth">45px</span>
+      </div>
+      <input type="range" id="slider-bar-depth" min="0" max="100" step="5" value="45">
+
+      <div class="control-row" style="margin-top: 6px;">
+        <span>Slide Bar Individual Tilt:</span>
+        <span id="val-bar-rot">0°</span>
+      </div>
+      <input type="range" id="slider-bar-rot" min="-30" max="30" step="2" value="0">
+    </div>
+
+    <!-- 2B. TRANSPARENT 3D GROUND FLOOR POSITION & SHADE -->
+    <div class="control-group">
+      <div class="section-title">
+        <i data-lucide="layers" style="width: 14px; height: 14px;"></i>
+        <span>Transparent Ground Floor</span>
+      </div>
+
+      <label class="toggle-wrapper">
+        <span>Show Glass Ground Floor</span>
+        <div class="switch">
+          <input type="checkbox" id="toggle-ground-floor" checked>
+          <span class="slider"></span>
+        </div>
+      </label>
+
+      <div class="control-row" style="margin-top: 6px;">
+        <span>Floor Position (Up / Down):</span>
+        <span id="val-floor-y">-155px</span>
+      </div>
+      <input type="range" id="slider-floor-y" min="-280" max="-40" step="5" value="-155">
+
+      <div class="control-row" style="margin-top: 6px;">
+        <span>Floor Depth (Forward / Back):</span>
+        <span id="val-floor-z">-60px</span>
+      </div>
+      <input type="range" id="slider-floor-z" min="-200" max="80" step="5" value="-60">
+
+      <div class="control-row" style="margin-top: 6px;">
+        <span>Floor Tilt Angle:</span>
+        <span id="val-floor-tilt">82°</span>
+      </div>
+      <input type="range" id="slider-floor-tilt" min="55" max="90" step="1" value="82">
+
+      <div class="control-row" style="margin-top: 6px;">
+        <span>Floor Glass Opacity:</span>
+        <span id="val-floor-opacity">11%</span>
+      </div>
+      <input type="range" id="slider-floor-opacity" min="0.02" max="0.35" step="0.01" value="0.11">
+
+      <button class="glow-btn" id="btn-reset-floor" style="width: 100%; justify-content: center; margin-top: 4px; font-size: 0.8rem; padding: 6px;">
+        <i data-lucide="rotate-ccw" style="width: 14px; height: 14px;"></i>
+        <span>Reset Floor Position</span>
+      </button>
+    </div>
+
+    <!-- 3. FLOATING ORBITAL ICONS SELECTOR (USER REQUEST) -->
+    <div class="control-group">
+      <div class="section-title">
+        <i data-lucide="sparkles" style="width: 14px; height: 14px;"></i>
+        <span>Floating 3D Icons & Orbit</span>
+      </div>
+      <div class="control-row">
+        <span>Top Floating Icon:</span>
+        <select class="glass-input" id="select-orb-icon" style="width: 140px; padding: 6px;">
+          <option value="sparkles">Sparkles</option>
+          <option value="zap">Lightning</option>
+          <option value="flame">Flame</option>
+          <option value="rocket">Rocket</option>
+          <option value="heart">Heart</option>
+          <option value="globe">Globe</option>
+        </select>
+      </div>
+      <div class="control-row" style="margin-top: 6px;">
+        <span>Floating Label:</span>
+        <input type="text" class="glass-input" id="input-orb-label" value="Floating 3D" style="width: 140px; padding: 6px;">
+      </div>
+    </div>
+
+    <!-- 4. FRAME SIZE -->
+    <div class="control-group">
+      <div class="section-title">
+        <i data-lucide="scaling" style="width: 14px; height: 14px;"></i>
+        <span>Showcase Frame Dimensions</span>
+      </div>
+      <div class="control-row">
+        <span>Frame Height:</span>
+        <span id="val-frame-height">480px</span>
+      </div>
+      <input type="range" id="slider-frame-height" min="260" max="700" step="10" value="480">
+
+      <div class="control-row" style="margin-top: 6px;">
+        <span>Frame Width:</span>
+        <span id="val-frame-width">860px</span>
+      </div>
+      <input type="range" id="slider-frame-width" min="480" max="1200" step="20" value="860">
+    </div>
+
+    <!-- 5. SLIDE MANAGEMENT -->
+    <div class="control-group">
+      <div class="section-title">
+        <i data-lucide="layers" style="width: 14px; height: 14px;"></i>
+        <span>Slide Manager (Unlimited Bars)</span>
+      </div>
+
+      <label class="toggle-wrapper" style="background: rgba(255,255,255,0.04); padding: 7px 10px; border-radius: 10px;">
+        <span style="font-size: 0.8rem;">Show Video/Photo Box (This Slide)</span>
+        <div class="switch">
+          <input type="checkbox" id="toggle-slide-media-box" checked>
+          <span class="slider"></span>
+        </div>
+      </label>
+
+      <label class="toggle-wrapper" style="background: rgba(255,255,255,0.04); padding: 7px 10px; border-radius: 10px;">
+        <span style="font-size: 0.8rem;">Add Video/Photo Box on New Slide</span>
+        <div class="switch">
+          <input type="checkbox" id="toggle-new-slide-media">
+          <span class="slider"></span>
+        </div>
+      </label>
+
+      <div class="slide-items-list" id="slides-list-container"></div>
+      <button class="glow-btn" id="btn-drawer-add-slide" style="width: 100%; justify-content: center; margin-top: 4px;">
+        <i data-lucide="plus"></i>
+        <span>Add Another Slide Bar</span>
+      </button>
+    </div>
+
+    <!-- 6. EDITABLE TEXT INPUTS -->
+    <div class="control-group">
+      <div class="section-title">
+        <i data-lucide="type" style="width: 14px; height: 14px;"></i>
+        <span>Editable Text Content</span>
+      </div>
+      <label style="font-size: 0.78rem; color: rgba(255,255,255,0.6);">Showcase Title & Subtitle:</label>
+      <input type="text" class="glass-input" id="input-badge-title" placeholder="e.g. Motion Graphics">
+      <input type="text" class="glass-input" id="input-badge-sub" placeholder="e.g. Kinetic Animations">
+
+      <label style="font-size: 0.78rem; color: rgba(255,255,255,0.6); margin-top: 4px;">Lower Bar Search Text:</label>
+      <input type="text" class="glass-input" id="input-title" placeholder="Lower Bar Text (Search here...)">
+      <input type="text" class="glass-input" id="input-subtitle" placeholder="Lower Bar Subtext">
+    </div>
+
+    <!-- 7. PICTURE / VIDEO UPLOAD & ICON -->
+    <div class="control-group">
+      <div class="section-title">
+        <i data-lucide="image" style="width: 14px; height: 14px;"></i>
+        <span>Upload Photo / Video & Icons</span>
+      </div>
+      <div class="upload-box" id="upload-trigger-box">
+        <i data-lucide="image-plus" style="width: 24px; height: 24px; color: var(--glow-color);"></i>
+        <p><strong>Click or Drag Image / Video</strong> to upload custom media for this slide</p>
+      </div>
+      <input type="file" id="file-upload-input" accept="image/*,video/*">
+      <input type="file" id="video-upload-input" accept="video/*" style="display: none;">
+
+      <div class="control-row" style="margin-top: 6px;">
+        <span>Pill Icon:</span>
+        <select class="glass-input" id="select-icon" style="width: 140px; padding: 6px;">
+          <option value="search">Search</option>
+          <option value="sparkles">Sparkles</option>
+          <option value="zap">Lightning</option>
+          <option value="flame">Flame</option>
+          <option value="heart">Heart</option>
+          <option value="rocket">Rocket</option>
+          <option value="globe">Globe</option>
+        </select>
+      </div>
+    </div>
+
+    <!-- 8. LIQUID GLASS & SPECULAR ENHANCEMENTS (USER REQUEST) -->
+    <div class="control-group">
+      <div class="section-title">
+        <i data-lucide="eye" style="width: 14px; height: 14px;"></i>
+        <span>Liquid Glass Effects</span>
+      </div>
+      <div class="control-row">
+        <span>Glass Opacity (Tint):</span>
+        <span id="val-opacity">28%</span>
+      </div>
+      <input type="range" id="slider-opacity" min="0.08" max="0.85" step="0.02" value="0.28">
+
+      <div class="control-row" style="margin-top: 6px;">
+        <span>Frosting / Blur Power:</span>
+        <span id="val-blur">42px</span>
+      </div>
+      <input type="range" id="slider-blur" min="8" max="60" step="2" value="42">
+    </div>
+
+    <!-- 9. COLOR & NEON GLOW -->
+    <div class="control-group">
+      <div class="section-title">
+        <i data-lucide="palette" style="width: 14px; height: 14px;"></i>
+        <span>Neon & Glow Color</span>
+      </div>
+      <div class="color-swatches" id="color-swatches">
+        <button class="swatch-btn active" data-hue="275" style="background: #a855f7;" title="Purple Neon"></button>
+        <button class="swatch-btn" data-hue="195" style="background: #06b6d4;" title="Cyan Cyber"></button>
+        <button class="swatch-btn" data-hue="335" style="background: #ec4899;" title="Electric Pink"></button>
+        <button class="swatch-btn" data-hue="155" style="background: #10b981;" title="Emerald Green"></button>
+        <button class="swatch-btn" data-hue="35" style="background: #f59e0b;" title="Amber Gold"></button>
+        <button class="swatch-btn" data-hue="0" style="background: #ef4444;" title="Crimson Red"></button>
+      </div>
+      <div class="control-row" style="margin-top: 6px;">
+        <span>Custom Hue:</span>
+        <input type="range" id="slider-hue" min="0" max="360" value="275" style="width: 180px;">
+      </div>
+      <div class="control-row" style="margin-top: 6px;">
+        <span>Glow Power:</span>
+        <span id="val-glow">115%</span>
+      </div>
+      <input type="range" id="slider-glow" min="0.2" max="2.5" step="0.1" value="1.15">
+    </div>
+
+    <!-- 10. MOTION GRAPHICS & AUTOPLAY -->
+    <div class="control-group">
+      <div class="section-title">
+        <i data-lucide="film" style="width: 14px; height: 14px;"></i>
+        <span>Motion Graphics Features</span>
+      </div>
+      <label class="toggle-wrapper">
+        <span>3D Floating Hover (Bobbing)</span>
+        <div class="switch">
+          <input type="checkbox" id="toggle-floating" checked>
+          <span class="slider"></span>
+        </div>
+      </label>
+
+      <label class="toggle-wrapper" style="margin-top: 8px;">
+        <span>Interactive Mouse 3D Parallax</span>
+        <div class="switch">
+          <input type="checkbox" id="toggle-tilt" checked>
+          <span class="slider"></span>
+        </div>
+      </label>
+
+      <label class="toggle-wrapper" style="margin-top: 8px;">
+        <span>Autoplay Slideshow</span>
+        <div class="switch">
+          <input type="checkbox" id="toggle-autoplay">
+          <span class="slider"></span>
+        </div>
+      </label>
+
+      <div class="control-row" id="row-autoplay-speed" style="margin-top: 8px; display: none;">
+        <span>Interval (seconds):</span>
+        <input type="range" id="slider-autoplay-interval" min="2" max="10" step="1" value="4" style="width: 140px;">
+      </div>
+    </div>
+
+  </aside>
+
+  <!-- Keyboard Shortcuts & Helper Tips Footer -->
+  <footer class="hints-footer">
+    <span><span class="keyboard-badge">Drag Pic</span> Pan Image</span>
+    <span><span class="keyboard-badge">Click Text</span> Edit Text</span>
+    <span><span class="keyboard-badge">← / →</span> Kinetic Next/Prev</span>
+    <span><span class="keyboard-badge">H</span> Cinema Mode</span>
+  </footer>
+
+  <script>
+    /* ========================================================
+       STATE MANAGEMENT & LOCAL STORAGE PERSISTENCE
+       ======================================================== */
+    const STORAGE_KEY = 'AURA_GLASS_SLIDES_V4';
+    const GLOBAL_3D_KEY = 'AURA_GLOBAL_SCENE_V4';
+
+    const DEFAULT_SLIDES = [
+      {
+        id: 'slide-1',
+        title: 'Search here...',
+        subtitle: 'Glassmorphism Futuristic Capsule Interface',
+        badgeTitle: 'Motion Graphics',
+        badgeSub: 'Kinetic Animations',
+        badgeImg: 'https://images.unsplash.com/photo-1600585154340-be6161a56a0c?w=1400&auto=format&fit=crop&q=85',
+        icon: 'search',
+        hue: 275
+      },
+      {
+        id: 'slide-2',
+        title: 'Architectural Floor Plan',
+        subtitle: 'Bari picture frame aur fully adjustable 3D transformation',
+        badgeTitle: 'Modern Architecture',
+        badgeSub: 'Interior Planning & 3D Depth',
+        badgeImg: 'https://images.unsplash.com/photo-1600596542815-ffad4c1539a9?w=1400&auto=format&fit=crop&q=85',
+        icon: 'sparkles',
+        hue: 195
+      },
+      {
+        id: 'slide-3',
+        title: 'Glow & Blinking Effects',
+        subtitle: 'Custom Transparency, Blurs, and Neon Color Control',
+        badgeTitle: 'Isometric Showcase',
+        badgeSub: 'Unlimited Slideshow System',
+        badgeImg: 'https://images.unsplash.com/photo-1618221195710-dd6b41faaea6?w=1400&auto=format&fit=crop&q=85',
+        icon: 'zap',
+        hue: 335
+      }
+    ];
+
+    let slides = [];
+    let currentIndex = 0;
+    let autoplayTimer = null;
+
+    // GLOBAL SCENE SETTINGS: strictly maintained across ALL slides!
+    let globalScene = {
+      rotX: 16,
+      rotY: -14,
+      rotZ: 2,
+      barDepth: 45,
+      barRot: 0,
+      fit: 'contain',
+      scale: 1,
+      posX: 0,
+      posY: 0,
+      frameWidth: 860,
+      frameHeight: 480,
+      orbIcon: 'sparkles',
+      orbLabel: 'Floating 3D',
+      floorVisible: true,
+      floorY: -155,
+      floorZ: -60,
+      floorTilt: 82,
+      floorOpacity: 0.11
+    };
+
+    try {
+      const storedGlobal = localStorage.getItem(GLOBAL_3D_KEY);
+      if (storedGlobal) {
+        Object.assign(globalScene, JSON.parse(storedGlobal));
+      }
+    } catch(e) {}
+
+    try {
+      const stored = localStorage.getItem(STORAGE_KEY);
+      if (stored) {
+        slides = JSON.parse(stored);
+      }
+    } catch(e) {
+      console.warn('Could not read localStorage', e);
+    }
+    if (!slides || slides.length === 0) {
+      slides = JSON.parse(JSON.stringify(DEFAULT_SLIDES));
     }
 
-    // --- Three.js Scene Setup ---
-    const renderer = new THREE.WebGLRenderer({
-      canvas,
-      antialias: true,
-      alpha: true,
-      preserveDrawingBuffer: true,
-      powerPreference: 'high-performance'
-    });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
-    renderer.setSize(window.innerWidth, window.innerHeight);
-    renderer.localClippingEnabled = true;
-    renderer.outputColorSpace = THREE.SRGBColorSpace;
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.15;
-    renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFShadowMap;
+    function saveState() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(slides));
+        localStorage.setItem(GLOBAL_3D_KEY, JSON.stringify(globalScene));
+      } catch (e) {
+        console.warn('LocalStorage save failed', e);
+      }
+    }
 
-    const scene = new THREE.Scene();
-
-    // Realistic PBR Environment Lighting (fixes dark/black GLB materials)
-    const pmremGenerator = new THREE.PMREMGenerator(renderer);
-    scene.environment = pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
-
-    const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.02, 200);
-    camera.position.set(0, 0.85, 3.0);
-
-    const controls = new OrbitControls(camera, canvas);
-    controls.enableDamping = true;
-    controls.dampingFactor = 0.08;
-    controls.rotateSpeed = 0.85;
-    controls.zoomSpeed = 0.9;
-    controls.screenSpacePanning = true;
-    controls.minDistance = 0.4;
-    controls.maxDistance = 18;
-
-    // Studio + Ground Shadow Lighting
-    const hemiLight = new THREE.HemisphereLight(0xffffff, 0x475569, 0.8);
-    scene.add(hemiLight);
-
-    const dirLight = new THREE.DirectionalLight(0xffffff, 2.2);
-    dirLight.position.set(3, 6, 4);
-    dirLight.castShadow = true;
-    dirLight.shadow.mapSize.set(512, 512);
-    dirLight.shadow.camera.near = 0.5;
-    dirLight.shadow.camera.far = 20;
-    dirLight.shadow.camera.left = -3;
-    dirLight.shadow.camera.right = 3;
-    dirLight.shadow.camera.top = 3;
-    dirLight.shadow.camera.bottom = -3;
-    dirLight.shadow.bias = -0.0005;
-    scene.add(dirLight);
-
-    // Ground Shadow Receiver Plane
-    const shadowMat = new THREE.ShadowMaterial({ opacity: 0.55 });
-    const shadowPlane = new THREE.Mesh(new THREE.PlaneGeometry(12, 12), shadowMat);
-    shadowPlane.rotation.x = -Math.PI / 2;
-    shadowPlane.receiveShadow = true;
-    scene.add(shadowPlane);
-
-    // Clipping plane for Laser Cut Reveal
-    const clipPlane = new THREE.Plane(new THREE.Vector3(0, -1, 0), 100);
-
-    // Sci-Fi Laser Scan Ring
-    const laserGroup = new THREE.Group();
-    const laserRingGeo = new THREE.RingGeometry(0.95, 1.05, 64);
-    laserRingGeo.rotateX(-Math.PI / 2);
-    const laserRingMat = new THREE.MeshBasicMaterial({
-      color: 0x00f0ff,
-      side: THREE.DoubleSide,
-      transparent: true,
-      opacity: 0.95,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false
-    });
-    const laserRing = new THREE.Mesh(laserRingGeo, laserRingMat);
-
-    const laserDiscGeo = new THREE.CircleGeometry(1.0, 64);
-    laserDiscGeo.rotateX(-Math.PI / 2);
-    const laserDiscMat = new THREE.MeshBasicMaterial({
-      color: 0x00f0ff,
-      side: THREE.DoubleSide,
-      transparent: true,
-      opacity: 0.16,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false
-    });
-    const laserDisc = new THREE.Mesh(laserDiscGeo, laserDiscMat);
-    laserGroup.add(laserRing, laserDisc);
-    laserGroup.visible = false;
-    scene.add(laserGroup);
-
-    // Model state
-    const dracoLoader = new DRACOLoader();
-    dracoLoader.setDecoderPath('https://www.gstatic.com/draco/versioned/decoders/1.5.7/');
-
-    const loader = new GLTFLoader();
-    loader.setDRACOLoader(dracoLoader);
-    loader.setMeshoptDecoder(MeshoptDecoder);
-    let modelRoot = null;
-    let modelBaseScale = 1;
-    let modelBounds = { minY: -1, maxY: 1, radius: 1 };
-    let meshEntries = []; // { mesh, origMat, holoMat, edgeLine }
-
-    // FX state
-    let fxEdgeGlow = false;
-    let fxBlink = false;
-    let fxWireframe = false;
-    let fxHologram = false;
-    let laserPercent = 100;
-    let holoIntensity = 65;
-    let currentScaleMultiplier = 1;
-
-    function createFresnelMaterial(isHologram) {
-      return new THREE.ShaderMaterial({
-        transparent: true,
-        depthWrite: false,
-        side: THREE.FrontSide,
-        blending: THREE.AdditiveBlending,
-        clipping: true,
-        clippingPlanes: [clipPlane],
-        uniforms: {
-          uColor: { value: new THREE.Color(0x00f0ff) },
-          uTime: { value: 0 },
-          uIntensity: { value: isHologram ? holoIntensity / 100 : 0.85 },
-          uIsHolo: { value: isHologram ? 1.0 : 0.0 }
-        },
-        vertexShader: `
-          #include <clipping_planes_pars_vertex>
-          varying vec3 vNormalW;
-          varying vec3 vViewDir;
-          varying vec3 vWorldPos;
-          void main() {
-            vec4 worldPos = modelMatrix * vec4(position, 1.0);
-            vWorldPos = worldPos.xyz;
-            vNormalW = normalize(mat3(modelMatrix) * normal);
-            vViewDir = normalize(cameraPosition - worldPos.xyz);
-            vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
-            gl_Position = projectionMatrix * mvPosition;
-            #include <clipping_planes_vertex>
+    /* ========================================================
+       INDEXEDDB VIDEO PERSISTENCE (KEEPS VIDEOS AFTER RELOAD)
+       ======================================================== */
+    function openVideoDB() {
+      return new Promise((resolve, reject) => {
+        if (!window.indexedDB) return reject('No IndexedDB');
+        const req = indexedDB.open('AURA_MEDIA_DB', 1);
+        req.onupgradeneeded = (e) => {
+          const db = e.target.result;
+          if (!db.objectStoreNames.contains('videos')) {
+            db.createObjectStore('videos');
           }
-        `,
-        fragmentShader: `
-          #include <clipping_planes_pars_fragment>
-          uniform vec3 uColor;
-          uniform float uTime;
-          uniform float uIntensity;
-          uniform float uIsHolo;
-          varying vec3 vNormalW;
-          varying vec3 vViewDir;
-          varying vec3 vWorldPos;
-          void main() {
-            #include <clipping_planes_fragment>
-            float ndotv = abs(dot(normalize(vNormalW), normalize(vViewDir)));
-            float fresnel = pow(1.0 - clamp(ndotv, 0.0, 1.0), uIsHolo > 0.5 ? 2.0 : 3.2);
-            float scanline = 1.0;
-            if (uIsHolo > 0.5) {
-              scanline = 0.65 + 0.35 * sin(vWorldPos.y * 45.0 - uTime * 6.0);
+        };
+        req.onsuccess = (e) => resolve(e.target.result);
+        req.onerror = (e) => reject(e.target.error);
+      });
+    }
+
+    async function saveVideoToDB(slideId, blob) {
+      try {
+        const db = await openVideoDB();
+        const tx = db.transaction('videos', 'readwrite');
+        tx.objectStore('videos').put(blob, slideId);
+      } catch (e) {
+        console.warn('Could not save video to IndexedDB', e);
+      }
+    }
+
+    async function deleteVideoFromDB(slideId) {
+      try {
+        const db = await openVideoDB();
+        const tx = db.transaction('videos', 'readwrite');
+        tx.objectStore('videos').delete(slideId);
+      } catch (e) {}
+    }
+
+    async function restoreVideosFromDB() {
+      try {
+        const db = await openVideoDB();
+        const tx = db.transaction('videos', 'readonly');
+        const store = tx.objectStore('videos');
+        let updated = false;
+        await Promise.all(slides.map(slide => new Promise((res) => {
+          if (slide.mediaType !== 'video') return res();
+          const req = store.get(slide.id);
+          req.onsuccess = () => {
+            if (req.result) {
+              slide.videoUrl = URL.createObjectURL(req.result);
+              updated = true;
+            } else if (slide.videoUrl && slide.videoUrl.startsWith('blob:')) {
+              // Stale blob URL from previous session with no DB backup
+              slide.mediaType = 'image';
+              delete slide.videoUrl;
+              updated = true;
             }
-            float baseFill = uIsHolo > 0.5 ? 0.14 : 0.0;
-            float alpha = (fresnel + baseFill) * scanline * uIntensity;
-            gl_FragColor = vec4(uColor * (1.2 + fresnel), clamp(alpha, 0.0, 0.95));
-          }
-        `
-      });
-    }
-
-    // Move Position offset
-    let cameraStream = null;
-    let moveMode = false;
-    let offsetX = 0;
-    let offsetY = 0;
-    let dragStartX = 0;
-    let dragStartY = 0;
-    let isDragging = false;
-
-    window.addEventListener('resize', () => {
-      camera.aspect = window.innerWidth / window.innerHeight;
-      camera.updateProjectionMatrix();
-      renderer.setSize(window.innerWidth, window.innerHeight);
-    });
-
-    function clearCurrentModel() {
-      if (!modelRoot) return;
-      scene.remove(modelRoot);
-      meshEntries.forEach(({ origMat, holoMat, rimMesh }) => {
-        holoMat.dispose();
-        rimMesh.material.dispose();
-        if (Array.isArray(origMat)) origMat.forEach((m) => m.dispose());
-        else origMat.dispose();
-      });
-      meshEntries = [];
-      modelRoot = null;
-    }
-
-    function applyFXState() {
-      meshEntries.forEach(({ mesh, origMat, holoMat, rimMesh }) => {
-        const activeMat = fxHologram ? holoMat : origMat;
-        mesh.material = activeMat;
-
-        if (fxHologram) {
-          holoMat.wireframe = fxWireframe;
-          holoMat.uniforms.uIntensity.value = holoIntensity / 100;
-        } else {
-          const mats = Array.isArray(origMat) ? origMat : [origMat];
-          mats.forEach((m) => {
-            m.wireframe = fxWireframe;
-            m.clippingPlanes = [clipPlane];
-            m.clipShadows = true;
-            m.needsUpdate = true;
-          });
-        }
-
-        rimMesh.visible = fxEdgeGlow && !fxHologram;
-        rimMesh.material.wireframe = fxWireframe;
-      });
-    }
-
-    function updateLaserCut() {
-      if (!modelRoot) return;
-      const minY = modelBounds.minY;
-      const maxY = modelBounds.maxY;
-      const pad = (maxY - minY) * 0.04;
-
-      if (laserPercent <= 0) {
-        clipPlane.constant = minY - pad;
-        laserGroup.visible = false;
-      } else if (laserPercent >= 100) {
-        clipPlane.constant = maxY + pad + 10;
-        laserGroup.visible = false;
-      } else {
-        const cutY = minY + ((maxY - minY) * (laserPercent / 100));
-        clipPlane.constant = cutY;
-        laserGroup.visible = true;
-        laserGroup.position.set(0, cutY, 0);
-        const r = Math.max(modelBounds.radius * 1.15, 0.5);
-        laserGroup.scale.set(r, 1, r);
-      }
-    }
-
-    async function loadGLBFile(file) {
-      if (!file) return;
-      showToast('Loading model...', 2000);
-      try {
-        const buffer = await file.arrayBuffer();
-        loader.parse(
-          buffer,
-          '',
-          (gltf) => {
-            clearCurrentModel();
-
-          modelRoot = gltf.scene;
-
-          // Center and normalize size
-          const box = new THREE.Box3().setFromObject(modelRoot);
-          const size = new THREE.Vector3();
-          const center = new THREE.Vector3();
-          box.getSize(size);
-          box.getCenter(center);
-
-          const maxDim = Math.max(size.x, size.y, size.z) || 1;
-          modelBaseScale = 1.6 / maxDim;
-          modelRoot.scale.setScalar(modelBaseScale);
-
-          modelRoot.position.set(
-            -center.x * modelBaseScale,
-            -center.y * modelBaseScale,
-            -center.z * modelBaseScale
-          );
-
-          const wrapper = new THREE.Group();
-          wrapper.add(modelRoot);
-          modelRoot = wrapper;
-          scene.add(modelRoot);
-
-          // Compute normalized world bounds & align ground shadow plane
-          const normBox = new THREE.Box3().setFromObject(modelRoot);
-          const sphere = new THREE.Sphere();
-          normBox.getBoundingSphere(sphere);
-          modelBounds = {
-            minY: normBox.min.y,
-            maxY: normBox.max.y,
-            radius: sphere.radius
+            res();
           };
-          shadowPlane.position.y = modelBounds.minY;
-
-          // Collect meshes first (never mutate children inside traverse!)
-          const meshes = [];
-          modelRoot.traverse((child) => {
-            if (child.isMesh) meshes.push(child);
-          });
-
-          for (const child of meshes) {
-            child.castShadow = true;
-            child.receiveShadow = true;
-
-            const origMat = child.material;
-            const mats = Array.isArray(origMat) ? origMat : [origMat];
-            mats.forEach((m) => {
-              m.clippingPlanes = [clipPlane];
-              m.clipShadows = true;
-            });
-
-            const holoMat = createFresnelMaterial(true);
-            const rimMat = createFresnelMaterial(false);
-            const rimMesh = new THREE.Mesh(child.geometry, rimMat);
-            rimMesh.visible = false;
-            child.add(rimMesh);
-
-            meshEntries.push({ mesh: child, origMat, holoMat, rimMesh });
-          }
-
-          // Reset view & sliders
-          currentScaleMultiplier = 1;
-          scaleSlider.value = '1';
-          scaleVal.textContent = '1.0x';
-          laserPercent = 100;
-          laserSlider.value = '100';
-          laserVal.textContent = '100%';
-          controls.target.set(0, 0, 0);
-          camera.position.set(0, 0.8, 3.0);
-          controls.minDistance = Math.max(modelBounds.radius * 1.15, 0.4);
-          controls.update();
-
-          applyFXState();
-          updateLaserCut();
-
-          modelNameBadge.textContent = file.name;
-          emptyState.classList.add('hidden');
-          showToast('Model loaded! Drag to rotate, pinch to zoom, open Sci-Fi FX for effects.');
-          },
-          (err) => {
-            console.error(err);
-            showToast('GLB load failed: ' + (err?.message || 'Invalid file'), 5000);
-          }
-        );
-      } catch (err) {
-        console.error(err);
-        showToast('File read failed: ' + (err?.message || 'Unknown error'), 5000);
+          req.onerror = () => res();
+        })));
+        if (updated) {
+          saveState();
+          renderCurrentSlide();
+        }
+      } catch (e) {
+        console.warn('Could not restore videos from IndexedDB', e);
       }
     }
 
-    // File Upload & Drag-Drop
-    document.getElementById('hero-upload-btn').addEventListener('click', () => fileInput.click());
-    document.getElementById('upload-btn').addEventListener('click', () => fileInput.click());
-    fileInput.addEventListener('change', (e) => {
-      if (e.target.files[0]) loadGLBFile(e.target.files[0]);
-      fileInput.value = '';
-    });
-    window.addEventListener('dragover', (e) => e.preventDefault());
-    window.addEventListener('drop', (e) => {
-      e.preventDefault();
-      if (e.dataTransfer?.files?.[0]) loadGLBFile(e.dataTransfer.files[0]);
-    });
+    /* ========================================================
+       DOM ELEMENTS
+       ======================================================== */
+    const scene3dRig = document.getElementById('scene-3d-rig');
+    const sceneFloatLayer = document.getElementById('scene-float-layer');
+    const stageAssembly = document.getElementById('stage-assembly');
+    const showcaseCard = document.getElementById('showcase-card');
+    const showcaseImgViewport = document.getElementById('showcase-img-viewport');
+    const showcaseMainImg = document.getElementById('showcase-main-img');
+    const showcaseMainVideo = document.getElementById('showcase-main-video');
+    const badgeAvatarImg = document.getElementById('badge-avatar-img');
+    const badgeAvatarVideo = document.getElementById('badge-avatar-video');
+    const avatarTriggerBtn = document.getElementById('avatar-trigger-btn');
+    const btnUploadPicBadge = document.getElementById('btn-upload-pic-badge');
+    const btnUploadVideoBadge = document.getElementById('btn-upload-video-badge');
+    const btnToggleVideoPlay = document.getElementById('btn-toggle-video-play');
+    const btnAutoFitPic = document.getElementById('btn-auto-fit-pic');
+    const btnBadgeNext = document.getElementById('btn-badge-next');
+    const shimmerSweepElem = document.getElementById('shimmer-sweep-elem');
+    const glassCursor = document.getElementById('glass-cursor');
 
-    // Scale Slider (recomputes bounds for laser cut & minDistance so edges never clip)
-    scaleSlider.addEventListener('input', (e) => {
-      currentScaleMultiplier = parseFloat(e.target.value);
-      scaleVal.textContent = `${currentScaleMultiplier.toFixed(1)}x`;
-      if (!modelRoot) return;
-      modelRoot.scale.setScalar(currentScaleMultiplier);
-      const box = new THREE.Box3().setFromObject(modelRoot);
-      const sphere = new THREE.Sphere();
-      box.getBoundingSphere(sphere);
-      modelBounds = { minY: box.min.y, maxY: box.max.y, radius: sphere.radius };
-      shadowPlane.position.y = modelBounds.minY;
-      controls.minDistance = Math.max(modelBounds.radius * 1.15, 0.4);
-      updateLaserCut();
-    });
+    // Floating Orbital Badges
+    const floatingOrb1 = document.getElementById('floating-orb-1');
+    const floatingOrb2 = document.getElementById('floating-orb-2');
+    const orbIcon1 = document.getElementById('orb-icon-1');
+    const orbLabel1 = document.getElementById('orb-label-1');
+    const orbLabel2 = document.getElementById('orb-label-2');
+    const selectOrbIcon = document.getElementById('select-orb-icon');
+    const inputOrbLabel = document.getElementById('input-orb-label');
 
-    // Sci-Fi FX Controls
-    fxToggleBtn.addEventListener('click', () => {
-      fxPanel.classList.toggle('open');
-      fxToggleBtn.classList.toggle('active', fxPanel.classList.contains('open'));
-    });
+    // Editable text elements
+    const badgeTitle = document.getElementById('badge-title');
+    const badgeSub = document.getElementById('badge-sub');
+    const displayTitle = document.getElementById('display-title');
+    const displaySubtitle = document.getElementById('display-subtitle');
 
-    laserSlider.addEventListener('input', (e) => {
-      laserPercent = parseInt(e.target.value, 10);
-      laserVal.textContent = `${laserPercent}%`;
-      updateLaserCut();
-    });
+    const capsuleContainer = document.getElementById('capsule-container');
+    const glassBar = document.getElementById('glass-bar');
+    const pillMainIcon = document.getElementById('pill-main-icon');
+    const pillIconButton = document.getElementById('pill-icon-button');
+    const floorGlow = document.getElementById('floor-glow');
+    const viewportStage = document.getElementById('viewport-stage');
 
-    holoSlider.addEventListener('input', (e) => {
-      holoIntensity = parseInt(e.target.value, 10);
-      holoVal.textContent = `${holoIntensity}`;
-      if (!fxHologram) {
-        fxHologram = true;
-        holoBtn.classList.add('active');
-        applyFXState();
+    // Image Transformation Elements
+    const sliderImgScale = document.getElementById('slider-img-scale');
+    const sliderImgX = document.getElementById('slider-img-x');
+    const sliderImgY = document.getElementById('slider-img-y');
+    const valImgScale = document.getElementById('val-img-scale');
+    const valImgX = document.getElementById('val-img-x');
+    const valImgY = document.getElementById('val-img-y');
+    const fitButtons = document.querySelectorAll('#fit-mode-group .pill-tab-btn');
+    const btnAutoAspect = document.getElementById('btn-auto-aspect');
+    const btnResetImgTransform = document.getElementById('btn-reset-img-transform');
+
+    // 3D Rotation Elements
+    const sliderRotX = document.getElementById('slider-rot-x');
+    const sliderRotY = document.getElementById('slider-rot-y');
+    const sliderRotZ = document.getElementById('slider-rot-z');
+    const sliderBarDepth = document.getElementById('slider-bar-depth');
+    const sliderBarRot = document.getElementById('slider-bar-rot');
+    const valRotX = document.getElementById('val-rot-x');
+    const valRotY = document.getElementById('val-rot-y');
+    const valRotZ = document.getElementById('val-rot-z');
+    const valBarDepth = document.getElementById('val-bar-depth');
+    const valBarRot = document.getElementById('val-bar-rot');
+    const rotPresetButtons = document.querySelectorAll('#rot-presets-group .pill-tab-btn');
+
+    // Transparent Ground Floor Elements
+    const groundPlaneWrapper = document.querySelector('.ground-plane-wrapper');
+    const toggleGroundFloor = document.getElementById('toggle-ground-floor');
+    const sliderFloorY = document.getElementById('slider-floor-y');
+    const sliderFloorZ = document.getElementById('slider-floor-z');
+    const sliderFloorTilt = document.getElementById('slider-floor-tilt');
+    const sliderFloorOpacity = document.getElementById('slider-floor-opacity');
+    const valFloorY = document.getElementById('val-floor-y');
+    const valFloorZ = document.getElementById('val-floor-z');
+    const valFloorTilt = document.getElementById('val-floor-tilt');
+    const valFloorOpacity = document.getElementById('val-floor-opacity');
+    const btnResetFloor = document.getElementById('btn-reset-floor');
+
+    // Drawer inputs
+    const controlDrawer = document.getElementById('control-drawer');
+    const btnTogglePanel = document.getElementById('btn-toggle-panel');
+    const btnCloseDrawer = document.getElementById('btn-close-drawer');
+    const btnCinemaMode = document.getElementById('btn-cinema-mode');
+    const btnAddSlide = document.getElementById('btn-add-slide');
+    const btnDrawerAddSlide = document.getElementById('btn-drawer-add-slide');
+    const btnNextSlide = document.getElementById('btn-next-slide');
+    const btnPrevSlide = document.getElementById('btn-prev-slide');
+    const dotsContainer = document.getElementById('dots-container');
+    const slideCounter = document.getElementById('slide-counter');
+    const slidesListContainer = document.getElementById('slides-list-container');
+    const toggleSlideMediaBox = document.getElementById('toggle-slide-media-box');
+    const toggleNewSlideMedia = document.getElementById('toggle-new-slide-media');
+
+    const inputBadgeTitle = document.getElementById('input-badge-title');
+    const inputBadgeSub = document.getElementById('input-badge-sub');
+    const inputTitle = document.getElementById('input-title');
+    const inputSubtitle = document.getElementById('input-subtitle');
+    const selectIcon = document.getElementById('select-icon');
+    const fileUploadInput = document.getElementById('file-upload-input');
+    const videoUploadInput = document.getElementById('video-upload-input');
+    const uploadTriggerBox = document.getElementById('upload-trigger-box');
+
+    // Frame size controls
+    const sliderFrameHeight = document.getElementById('slider-frame-height');
+    const sliderFrameWidth = document.getElementById('slider-frame-width');
+    const valFrameHeight = document.getElementById('val-frame-height');
+    const valFrameWidth = document.getElementById('val-frame-width');
+
+    // Style sliders
+    const sliderHue = document.getElementById('slider-hue');
+    const sliderOpacity = document.getElementById('slider-opacity');
+    const sliderBlur = document.getElementById('slider-blur');
+    const sliderGlow = document.getElementById('slider-glow');
+    const valOpacity = document.getElementById('val-opacity');
+    const valBlur = document.getElementById('val-blur');
+    const valGlow = document.getElementById('val-glow');
+
+    const toggleFloating = document.getElementById('toggle-floating');
+    const toggleTilt = document.getElementById('toggle-tilt');
+    const toggleAutoplay = document.getElementById('toggle-autoplay');
+    const sliderAutoplayInterval = document.getElementById('slider-autoplay-interval');
+    const rowAutoplaySpeed = document.getElementById('row-autoplay-speed');
+
+    /* ========================================================
+       RENDER CURRENT SLIDE (DYNAMIC MOMENTUM & LOCKED 3D ANGLE)
+       ======================================================== */
+    function renderCurrentSlide(direction = 'none') {
+      if (currentIndex < 0) currentIndex = 0;
+      if (currentIndex >= slides.length) currentIndex = slides.length - 1;
+
+      const current = slides[currentIndex];
+
+      renderNavigationDots();
+      renderSlideListDrawer();
+      slideCounter.innerText = `${currentIndex + 1} / ${slides.length}`;
+      orbLabel2.innerText = `Slide ${currentIndex + 1} Active`;
+
+      // DYNAMIC 3D KINETIC TRANSITION (APPLIED ONLY TO CONTENT WRAPPER, NEVER TOUCHES 3D RIG!)
+      if (direction === 'next') {
+        stageAssembly.classList.remove('dynamic-slide-enter-next', 'dynamic-slide-enter-prev', 'dynamic-slide-exit-next', 'dynamic-slide-exit-prev');
+        void stageAssembly.offsetWidth;
+        stageAssembly.classList.add('dynamic-slide-enter-next');
+        triggerParticleBurst();
+        triggerShimmerFlash();
+      } else if (direction === 'prev') {
+        stageAssembly.classList.remove('dynamic-slide-enter-next', 'dynamic-slide-enter-prev', 'dynamic-slide-exit-next', 'dynamic-slide-exit-prev');
+        void stageAssembly.offsetWidth;
+        stageAssembly.classList.add('dynamic-slide-enter-prev');
+        triggerParticleBurst();
+        triggerShimmerFlash();
+      }
+
+      // Show/Hide Photo/Video Box for this slide (Text-Only Mode support)
+      const showBox = current.showMediaBox !== false;
+      scene3dRig.classList.toggle('text-only-mode', !showBox);
+      if (toggleSlideMediaBox) toggleSlideMediaBox.checked = showBox;
+
+      // Update Large Image or Video
+      if (showBox && current.mediaType === 'video' && current.videoUrl) {
+        showcaseMainImg.style.display = 'none';
+        badgeAvatarImg.style.display = 'none';
+        playVideoSafely(showcaseMainVideo, current.videoUrl);
+        playVideoSafely(badgeAvatarVideo, current.videoUrl);
+        updateVideoPlayButtonUI(false);
       } else {
-        meshEntries.forEach(({ holoMat }) => {
-          holoMat.uniforms.uIntensity.value = holoIntensity / 100;
-        });
+        showcaseMainVideo.style.display = 'none';
+        showcaseMainVideo.pause();
+        showcaseMainImg.style.display = 'block';
+        const imgUrl = current.badgeImg || DEFAULT_SLIDES[0].badgeImg;
+        showcaseMainImg.src = imgUrl;
+
+        badgeAvatarVideo.style.display = 'none';
+        badgeAvatarVideo.pause();
+        badgeAvatarImg.style.display = 'block';
+        badgeAvatarImg.src = imgUrl;
+        if (btnToggleVideoPlay) btnToggleVideoPlay.style.display = 'none';
+      }
+
+      // Maintain Global 3D Rotation & Position across all slides
+      applyImageTransform(globalScene.fit, globalScene.scale, globalScene.posX, globalScene.posY);
+      apply3DRotation(globalScene.rotX, globalScene.rotY, globalScene.rotZ);
+      applyFloorTransform();
+
+      // Frame dimensions
+      document.documentElement.style.setProperty('--frame-width', `${globalScene.frameWidth}px`);
+      document.documentElement.style.setProperty('--frame-height', `${globalScene.frameHeight}px`);
+      sliderFrameWidth.value = globalScene.frameWidth;
+      sliderFrameHeight.value = globalScene.frameHeight;
+      valFrameWidth.innerText = `${globalScene.frameWidth}px`;
+      valFrameHeight.innerText = `${globalScene.frameHeight}px`;
+
+      // 3D Bar Depth & Tilt
+      document.documentElement.style.setProperty('--bar-offset-z', `${globalScene.barDepth}px`);
+      document.documentElement.style.setProperty('--bar-rot-x', `${globalScene.barRot}deg`);
+      sliderBarDepth.value = globalScene.barDepth;
+      sliderBarRot.value = globalScene.barRot;
+      valBarDepth.innerText = `${globalScene.barDepth}px`;
+      valBarRot.innerText = `${globalScene.barRot}°`;
+
+      // Update Editable Badge Text (Showcase Card)
+      badgeTitle.innerText = current.badgeTitle || 'Motion Graphics';
+      badgeSub.innerText = current.badgeSub || 'Kinetic Animations';
+      inputBadgeTitle.value = current.badgeTitle || 'Motion Graphics';
+      inputBadgeSub.value = current.badgeSub || 'Kinetic Animations';
+
+      // Update Lower Capsule Bar Text
+      displayTitle.innerText = current.title || 'Search here...';
+      displaySubtitle.innerText = current.subtitle || '';
+      inputTitle.value = current.title || '';
+      inputSubtitle.value = current.subtitle || '';
+
+      // Update Icon
+      selectIcon.value = current.icon || 'search';
+      updateBarIcon(current.icon || 'search');
+
+      // Update Theme Hue
+      if (current.hue !== undefined) {
+        setThemeHue(current.hue);
+      }
+
+      // Floating Orb values
+      updateOrbDisplay();
+
+      lucide.createIcons();
+    }
+
+    function playVideoSafely(videoEl, url) {
+      if (!videoEl || !url) return;
+      videoEl.style.display = 'block';
+      videoEl.loop = true;
+      videoEl.muted = true;
+      videoEl.playsInline = true;
+      videoEl.autoplay = true;
+
+      const srcChanged = videoEl.getAttribute('src') !== url && videoEl.src !== url;
+      if (srcChanged) {
+        videoEl.src = url;
+        videoEl.load();
+      }
+
+      const tryPlay = () => {
+        if (videoEl.style.display === 'none') return;
+        const p = videoEl.play();
+        if (p && typeof p.catch === 'function') {
+          p.catch(() => {});
+        }
+      };
+
+      if (srcChanged || videoEl.readyState < 2) {
+        videoEl.oncanplay = () => {
+          videoEl.oncanplay = null;
+          tryPlay();
+        };
+      }
+      requestAnimationFrame(tryPlay);
+    }
+
+    function updateBarIcon(iconName) {
+      pillIconButton.innerHTML = `<i data-lucide="${iconName}" style="width: 24px; height: 24px;"></i>`;
+      lucide.createIcons();
+    }
+
+    function updateOrbDisplay() {
+      orbIcon1.setAttribute('data-lucide', globalScene.orbIcon || 'sparkles');
+      orbLabel1.innerText = globalScene.orbLabel || 'Floating 3D';
+      selectOrbIcon.value = globalScene.orbIcon || 'sparkles';
+      inputOrbLabel.value = globalScene.orbLabel || 'Floating 3D';
+      lucide.createIcons();
+    }
+
+    selectOrbIcon.addEventListener('change', () => {
+      globalScene.orbIcon = selectOrbIcon.value;
+      updateOrbDisplay();
+      saveState();
+    });
+
+    inputOrbLabel.addEventListener('input', () => {
+      globalScene.orbLabel = inputOrbLabel.value;
+      orbLabel1.innerText = inputOrbLabel.value;
+      saveState();
+    });
+
+    floatingOrb1.addEventListener('click', () => {
+      const icons = ['sparkles', 'zap', 'flame', 'rocket', 'heart', 'globe'];
+      const currentIdx = icons.indexOf(globalScene.orbIcon || 'sparkles');
+      globalScene.orbIcon = icons[(currentIdx + 1) % icons.length];
+      updateOrbDisplay();
+      saveState();
+    });
+
+    function triggerShimmerFlash() {
+      if (!shimmerSweepElem) return;
+      shimmerSweepElem.style.animation = 'none';
+      void shimmerSweepElem.offsetWidth;
+      shimmerSweepElem.style.animation = 'sweepLight 1.8s cubic-bezier(0.2, 0.8, 0.2, 1) forwards';
+    }
+
+    /* ========================================================
+       IMAGE TRANSFORMATION & AUTO FIT ENGINE (GLOBAL SYNC)
+       ======================================================== */
+    function applyImageTransform(fit, scale, x, y) {
+      document.documentElement.style.setProperty('--img-fit', fit);
+      document.documentElement.style.setProperty('--img-scale', scale);
+      document.documentElement.style.setProperty('--img-pos-x', `${x}px`);
+      document.documentElement.style.setProperty('--img-pos-y', `${y}px`);
+
+      sliderImgScale.value = scale;
+      sliderImgX.value = x;
+      sliderImgY.value = y;
+      valImgScale.innerText = `${Math.round(scale * 100)}%`;
+      valImgX.innerText = `${x}px`;
+      valImgY.innerText = `${y}px`;
+
+      fitButtons.forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.fit === fit);
+      });
+
+      // Update Global Config & All Slides
+      globalScene.fit = fit;
+      globalScene.scale = scale;
+      globalScene.posX = x;
+      globalScene.posY = y;
+
+      slides.forEach(s => {
+        s.fit = fit;
+        s.scale = scale;
+        s.posX = x;
+        s.posY = y;
+      });
+
+      saveState();
+    }
+
+    sliderImgScale.addEventListener('input', (e) => {
+      const scale = parseFloat(e.target.value);
+      applyImageTransform(globalScene.fit, scale, globalScene.posX, globalScene.posY);
+    });
+
+    sliderImgX.addEventListener('input', (e) => {
+      const x = parseInt(e.target.value);
+      applyImageTransform(globalScene.fit, globalScene.scale, x, globalScene.posY);
+    });
+
+    sliderImgY.addEventListener('input', (e) => {
+      const y = parseInt(e.target.value);
+      applyImageTransform(globalScene.fit, globalScene.scale, globalScene.posX, y);
+    });
+
+    fitButtons.forEach(btn => {
+      btn.addEventListener('click', () => {
+        if (!btn.dataset.fit) return;
+        applyImageTransform(btn.dataset.fit, globalScene.scale, globalScene.posX, globalScene.posY);
+      });
+    });
+
+    // Auto Aspect Ratio Adjustment (Applies to all slides, supports Image & Video)
+    function autoFitImageAspect() {
+      const current = slides[currentIndex];
+      let naturalW = 0;
+      let naturalH = 0;
+
+      if (current && current.mediaType === 'video' && showcaseMainVideo.style.display !== 'none') {
+        if (!showcaseMainVideo.videoWidth || !showcaseMainVideo.videoHeight) {
+          showcaseMainVideo.onloadedmetadata = autoFitImageAspect;
+          return;
+        }
+        naturalW = showcaseMainVideo.videoWidth;
+        naturalH = showcaseMainVideo.videoHeight;
+      } else {
+        const img = showcaseMainImg;
+        if (!img.naturalWidth || !img.naturalHeight) {
+          img.onload = autoFitImageAspect;
+          return;
+        }
+        naturalW = img.naturalWidth;
+        naturalH = img.naturalHeight;
+      }
+
+      const ratio = naturalH / naturalW;
+      const targetWidth = Math.min(880, window.innerWidth * 0.9);
+      let targetHeight = Math.round(targetWidth * ratio) + 84;
+      targetHeight = Math.max(340, Math.min(640, targetHeight));
+
+      globalScene.frameWidth = targetWidth;
+      globalScene.frameHeight = targetHeight;
+      document.documentElement.style.setProperty('--frame-width', `${targetWidth}px`);
+      document.documentElement.style.setProperty('--frame-height', `${targetHeight}px`);
+      sliderFrameWidth.value = targetWidth;
+      sliderFrameHeight.value = targetHeight;
+      valFrameWidth.innerText = `${targetWidth}px`;
+      valFrameHeight.innerText = `${targetHeight}px`;
+
+      slides.forEach(s => {
+        s.frameWidth = targetWidth;
+        s.frameHeight = targetHeight;
+      });
+
+      applyImageTransform('contain', 1, 0, 0);
+    }
+
+    btnAutoAspect.addEventListener('click', autoFitImageAspect);
+    btnAutoFitPic.addEventListener('click', autoFitImageAspect);
+
+    btnResetImgTransform.addEventListener('click', () => {
+      applyImageTransform('contain', 1, 0, 0);
+    });
+
+    // Interactive Drag to Pan Image directly on viewport
+    let isDraggingImg = false;
+    let startX = 0, startY = 0;
+    let initialPosX = 0, initialPosY = 0;
+
+    showcaseImgViewport.addEventListener('mousedown', (e) => {
+      if (e.target.closest('.image-upload-overlay')) return;
+      isDraggingImg = true;
+      startX = e.clientX;
+      startY = e.clientY;
+      initialPosX = globalScene.posX || 0;
+      initialPosY = globalScene.posY || 0;
+    });
+
+    window.addEventListener('mousemove', (e) => {
+      if (!isDraggingImg) return;
+      const dx = e.clientX - startX;
+      const dy = e.clientY - startY;
+      const newX = initialPosX + dx;
+      const newY = initialPosY + dy;
+
+      document.documentElement.style.setProperty('--img-pos-x', `${newX}px`);
+      document.documentElement.style.setProperty('--img-pos-y', `${newY}px`);
+      sliderImgX.value = newX;
+      sliderImgY.value = newY;
+      valImgX.innerText = `${newX}px`;
+      valImgY.innerText = `${newY}px`;
+    });
+
+    window.addEventListener('mouseup', () => {
+      if (isDraggingImg) {
+        isDraggingImg = false;
+        const newX = parseInt(sliderImgX.value);
+        const newY = parseInt(sliderImgY.value);
+        applyImageTransform(globalScene.fit, globalScene.scale, newX, newY);
       }
     });
 
-    shadeSlider.addEventListener('input', (e) => {
-      const val = parseInt(e.target.value, 10);
-      shadeVal.textContent = `${val}%`;
-      shadowMat.opacity = val / 100;
+    /* ========================================================
+       3D ROTATION ENGINE (DEDICATED RIG - MAINTAINED 100% GLOBALLY)
+       ======================================================== */
+    function apply3DRotation(rx, ry, rz) {
+      document.documentElement.style.setProperty('--rot-x', `${rx}deg`);
+      document.documentElement.style.setProperty('--rot-y', `${ry}deg`);
+      document.documentElement.style.setProperty('--rot-z', `${rz}deg`);
+
+      // Directly style the 3D rig element so it NEVER straightens!
+      scene3dRig.style.transform = `rotateX(${rx}deg) rotateY(${ry}deg) rotateZ(${rz}deg)`;
+
+      sliderRotX.value = rx;
+      sliderRotY.value = ry;
+      sliderRotZ.value = rz;
+      valRotX.innerText = `${rx}°`;
+      valRotY.innerText = `${ry}°`;
+      valRotZ.innerText = `${rz}°`;
+
+      globalScene.rotX = rx;
+      globalScene.rotY = ry;
+      globalScene.rotZ = rz;
+
+      slides.forEach(s => {
+        s.rotX = rx;
+        s.rotY = ry;
+        s.rotZ = rz;
+      });
+
+      saveState();
+
+      floorGlow.style.transform = `translateX(calc(-50% + ${ry * 3.5}px)) scale(${1 + rx * 0.005})`;
+    }
+
+    sliderRotX.addEventListener('input', (e) => {
+      const rx = parseInt(e.target.value);
+      apply3DRotation(rx, globalScene.rotY, globalScene.rotZ);
     });
 
-    edgeBtn.addEventListener('click', () => {
-      fxEdgeGlow = !fxEdgeGlow;
-      edgeBtn.classList.toggle('active', fxEdgeGlow);
-      applyFXState();
+    sliderRotY.addEventListener('input', (e) => {
+      const ry = parseInt(e.target.value);
+      apply3DRotation(globalScene.rotX, ry, globalScene.rotZ);
     });
 
-    blinkBtn.addEventListener('click', () => {
-      fxBlink = !fxBlink;
-      blinkBtn.classList.toggle('active', fxBlink);
-      if (!fxBlink) {
-        meshEntries.forEach(({ origMat, holoMat, rimMesh }) => {
-          const mats = Array.isArray(origMat) ? origMat : [origMat];
-          mats.forEach((m) => { if ('opacity' in m) m.opacity = 1; });
-          holoMat.uniforms.uIntensity.value = holoIntensity / 100;
-          rimMesh.material.uniforms.uIntensity.value = 0.85;
-        });
+    sliderRotZ.addEventListener('input', (e) => {
+      const rz = parseInt(e.target.value);
+      apply3DRotation(globalScene.rotX, globalScene.rotY, rz);
+    });
+
+    // Lower Capsule Bar specific 3D depth and tilt (Global)
+    sliderBarDepth.addEventListener('input', (e) => {
+      const depth = parseInt(e.target.value);
+      valBarDepth.innerText = `${depth}px`;
+      document.documentElement.style.setProperty('--bar-offset-z', `${depth}px`);
+      globalScene.barDepth = depth;
+      slides.forEach(s => s.barDepth = depth);
+      saveState();
+    });
+
+    sliderBarRot.addEventListener('input', (e) => {
+      const rot = parseInt(e.target.value);
+      valBarRot.innerText = `${rot}°`;
+      document.documentElement.style.setProperty('--bar-rot-x', `${rot}deg`);
+      globalScene.barRot = rot;
+      slides.forEach(s => s.barRot = rot);
+      saveState();
+    });
+
+    rotPresetButtons.forEach(btn => {
+      btn.addEventListener('click', () => {
+        rotPresetButtons.forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        const rx = parseInt(btn.dataset.rx);
+        const ry = parseInt(btn.dataset.ry);
+        const rz = parseInt(btn.dataset.rz);
+        apply3DRotation(rx, ry, rz);
+      });
+    });
+
+    /* ========================================================
+       TRANSPARENT 3D GROUND FLOOR ENGINE
+       ======================================================== */
+    function applyFloorTransform() {
+      const visible = globalScene.floorVisible !== false;
+      const fy = globalScene.floorY !== undefined ? globalScene.floorY : -155;
+      const fz = globalScene.floorZ !== undefined ? globalScene.floorZ : -60;
+      const ft = globalScene.floorTilt !== undefined ? globalScene.floorTilt : 82;
+      const fo = globalScene.floorOpacity !== undefined ? globalScene.floorOpacity : 0.11;
+
+      if (groundPlaneWrapper) {
+        groundPlaneWrapper.classList.toggle('hidden-floor', !visible);
       }
+
+      document.documentElement.style.setProperty('--floor-y', `${fy}px`);
+      document.documentElement.style.setProperty('--floor-z', `${fz}px`);
+      document.documentElement.style.setProperty('--floor-tilt', `${ft}deg`);
+      document.documentElement.style.setProperty('--floor-opacity', fo);
+
+      if (toggleGroundFloor) toggleGroundFloor.checked = visible;
+      if (sliderFloorY) sliderFloorY.value = fy;
+      if (sliderFloorZ) sliderFloorZ.value = fz;
+      if (sliderFloorTilt) sliderFloorTilt.value = ft;
+      if (sliderFloorOpacity) sliderFloorOpacity.value = fo;
+
+      if (valFloorY) valFloorY.innerText = `${fy}px`;
+      if (valFloorZ) valFloorZ.innerText = `${fz}px`;
+      if (valFloorTilt) valFloorTilt.innerText = `${ft}°`;
+      if (valFloorOpacity) valFloorOpacity.innerText = `${Math.round(fo * 100)}%`;
+    }
+
+    if (toggleGroundFloor) {
+      toggleGroundFloor.addEventListener('change', (e) => {
+        globalScene.floorVisible = e.target.checked;
+        applyFloorTransform();
+        saveState();
+      });
+    }
+
+    if (sliderFloorY) {
+      sliderFloorY.addEventListener('input', (e) => {
+        globalScene.floorY = parseInt(e.target.value, 10);
+        applyFloorTransform();
+        saveState();
+      });
+    }
+
+    if (sliderFloorZ) {
+      sliderFloorZ.addEventListener('input', (e) => {
+        globalScene.floorZ = parseInt(e.target.value, 10);
+        applyFloorTransform();
+        saveState();
+      });
+    }
+
+    if (sliderFloorTilt) {
+      sliderFloorTilt.addEventListener('input', (e) => {
+        globalScene.floorTilt = parseInt(e.target.value, 10);
+        applyFloorTransform();
+        saveState();
+      });
+    }
+
+    if (sliderFloorOpacity) {
+      sliderFloorOpacity.addEventListener('input', (e) => {
+        globalScene.floorOpacity = parseFloat(e.target.value);
+        applyFloorTransform();
+        saveState();
+      });
+    }
+
+    if (btnResetFloor) {
+      btnResetFloor.addEventListener('click', () => {
+        globalScene.floorVisible = true;
+        globalScene.floorY = -155;
+        globalScene.floorZ = -60;
+        globalScene.floorTilt = 82;
+        globalScene.floorOpacity = 0.11;
+        applyFloorTransform();
+        saveState();
+      });
+    }
+
+    /* ========================================================
+       FRAME SIZE ADJUSTER (GLOBAL SYNC ACROSS ALL SLIDES)
+       ======================================================== */
+    sliderFrameHeight.addEventListener('input', (e) => {
+      const h = parseInt(e.target.value);
+      document.documentElement.style.setProperty('--frame-height', `${h}px`);
+      valFrameHeight.innerText = `${h}px`;
+      globalScene.frameHeight = h;
+      slides.forEach(s => s.frameHeight = h);
+      saveState();
     });
 
-    wireBtn.addEventListener('click', () => {
-      fxWireframe = !fxWireframe;
-      wireBtn.classList.toggle('active', fxWireframe);
-      applyFXState();
+    sliderFrameWidth.addEventListener('input', (e) => {
+      const w = parseInt(e.target.value);
+      document.documentElement.style.setProperty('--frame-width', `${w}px`);
+      valFrameWidth.innerText = `${w}px`;
+      globalScene.frameWidth = w;
+      slides.forEach(s => s.frameWidth = w);
+      saveState();
     });
 
-    holoBtn.addEventListener('click', () => {
-      fxHologram = !fxHologram;
-      holoBtn.classList.toggle('active', fxHologram);
-      applyFXState();
-    });
+    /* ========================================================
+       SLIDE TRANSITIONS & NAVIGATION (DYNAMIC 3D MOMENTS)
+       ======================================================== */
+    function goToNextSlide() {
+      if (slides.length <= 1) return;
+      stageAssembly.classList.remove('dynamic-slide-enter-next', 'dynamic-slide-enter-prev', 'dynamic-slide-exit-next', 'dynamic-slide-exit-prev');
+      stageAssembly.classList.add('dynamic-slide-exit-next');
+      setTimeout(() => {
+        currentIndex = (currentIndex + 1) % slides.length;
+        renderCurrentSlide('next');
+      }, 220);
+    }
 
-    // Auto-Rotate
-    rotateBtn.addEventListener('click', () => {
-      controls.autoRotate = !controls.autoRotate;
-      controls.autoRotateSpeed = 2.5;
-      rotateBtn.classList.toggle('btn-active', controls.autoRotate);
-    });
+    function goToPrevSlide() {
+      if (slides.length <= 1) return;
+      stageAssembly.classList.remove('dynamic-slide-enter-next', 'dynamic-slide-enter-prev', 'dynamic-slide-exit-next', 'dynamic-slide-exit-prev');
+      stageAssembly.classList.add('dynamic-slide-exit-prev');
+      setTimeout(() => {
+        currentIndex = (currentIndex - 1 + slides.length) % slides.length;
+        renderCurrentSlide('prev');
+      }, 220);
+    }
 
-    // Reset
-    resetBtn.addEventListener('click', () => {
-      offsetX = 0;
-      offsetY = 0;
-      canvas.style.transform = 'translate(0px, 0px)';
-      currentScaleMultiplier = 1;
-      scaleSlider.value = '1';
-      scaleVal.textContent = '1.0x';
-      if (modelRoot) {
-        modelRoot.scale.setScalar(1);
-        const box = new THREE.Box3().setFromObject(modelRoot);
-        const sphere = new THREE.Sphere();
-        box.getBoundingSphere(sphere);
-        modelBounds = { minY: box.min.y, maxY: box.max.y, radius: sphere.radius };
-        shadowPlane.position.y = modelBounds.minY;
-        controls.minDistance = Math.max(modelBounds.radius * 1.15, 0.4);
+    function goToSlide(index) {
+      if (index === currentIndex || index < 0 || index >= slides.length) return;
+      const direction = index > currentIndex ? 'next' : 'prev';
+      currentIndex = index;
+      renderCurrentSlide(direction);
+    }
+
+    function addNewSlide(customTitle = null) {
+      const newIndex = slides.length + 1;
+      const hues = [275, 195, 335, 155, 35, 220];
+      const randomHue = hues[(newIndex - 1) % hues.length];
+      const includeMediaBox = toggleNewSlideMedia ? toggleNewSlideMedia.checked : false;
+      const newSlide = {
+        id: 'slide-' + Date.now(),
+        title: customTitle || `New Bar Slide ${newIndex}`,
+        subtitle: 'Customizable floating glass text bar',
+        badgeTitle: `Showcase Art #${newIndex}`,
+        badgeSub: 'Interactive 3D Motion Scene',
+        badgeImg: 'https://images.unsplash.com/photo-1600585154340-be6161a56a0c?w=1400&auto=format&fit=crop&q=85',
+        icon: 'sparkles',
+        hue: randomHue,
+        showMediaBox: includeMediaBox,
+        fit: globalScene.fit,
+        scale: globalScene.scale,
+        posX: globalScene.posX,
+        posY: globalScene.posY,
+        rotX: globalScene.rotX,
+        rotY: globalScene.rotY,
+        rotZ: globalScene.rotZ,
+        barDepth: globalScene.barDepth,
+        barRot: globalScene.barRot,
+        frameWidth: globalScene.frameWidth,
+        frameHeight: globalScene.frameHeight
+      };
+
+      slides.push(newSlide);
+      saveState();
+      goToSlide(slides.length - 1);
+    }
+
+    function deleteSlide(index, event) {
+      if (event) event.stopPropagation();
+      if (slides.length <= 1) {
+        alert('Kam az kam aik slide bar rehna lazmi hy!');
+        return;
       }
-      laserPercent = 100;
-      laserSlider.value = '100';
-      laserVal.textContent = '100%';
-      updateLaserCut();
-      controls.target.set(0, 0, 0);
-      camera.position.set(0, 0.8, 3.0);
-      controls.update();
-      showToast('Reset complete.');
+      const deleted = slides.splice(index, 1)[0];
+      if (deleted && deleted.id) deleteVideoFromDB(deleted.id);
+      if (currentIndex >= slides.length) {
+        currentIndex = slides.length - 1;
+      }
+      saveState();
+      renderCurrentSlide('prev');
+    }
+
+    function renderNavigationDots() {
+      dotsContainer.innerHTML = '';
+      slides.forEach((slide, idx) => {
+        const dot = document.createElement('button');
+        dot.className = `nav-dot ${idx === currentIndex ? 'active' : ''}`;
+        dot.title = `Bar ${idx + 1}: ${slide.badgeTitle || slide.title}`;
+        dot.addEventListener('click', () => goToSlide(idx));
+        dotsContainer.appendChild(dot);
+      });
+    }
+
+    function renderSlideListDrawer() {
+      slidesListContainer.innerHTML = '';
+      slides.forEach((slide, idx) => {
+        const card = document.createElement('div');
+        card.className = `slide-item-card ${idx === currentIndex ? 'active' : ''}`;
+        const showBox = slide.showMediaBox !== false;
+        card.innerHTML = `
+          <div class="slide-item-text">
+            <strong>${idx + 1}.</strong> ${showBox ? (slide.badgeTitle || slide.title || 'Untitled') : (slide.title || 'Text Bar Only')}
+            <span style="font-size:0.65rem; opacity:0.65; margin-left:4px;">(${showBox ? 'Media' : 'Text'})</span>
+          </div>
+          <div class="slide-item-actions">
+            <button class="icon-action-btn" title="Delete this bar">
+              <i data-lucide="trash-2" style="width: 14px; height: 14px;"></i>
+            </button>
+          </div>
+        `;
+
+        card.addEventListener('click', () => goToSlide(idx));
+        const delBtn = card.querySelector('.icon-action-btn');
+        delBtn.addEventListener('click', (e) => deleteSlide(idx, e));
+
+        slidesListContainer.appendChild(card);
+      });
+      lucide.createIcons();
+    }
+
+    /* ========================================================
+       DIRECT LIVE TEXT EDITING
+       ======================================================== */
+    badgeTitle.addEventListener('input', () => {
+      slides[currentIndex].badgeTitle = badgeTitle.innerText.trim();
+      inputBadgeTitle.value = slides[currentIndex].badgeTitle;
+      saveState();
+      renderSlideListDrawer();
     });
 
-    // Move Position Mode
-    moveBtn.addEventListener('click', () => {
-      moveMode = !moveMode;
-      controls.enabled = !moveMode;
-      moveBtn.classList.toggle('btn-active', moveMode);
-      moveBtn.textContent = moveMode ? 'Done' : 'Move';
-      showToast(moveMode ? '1 ungli se model ko screen par move karein.' : 'Rotate & Zoom active.');
+    badgeSub.addEventListener('input', () => {
+      slides[currentIndex].badgeSub = badgeSub.innerText.trim();
+      inputBadgeSub.value = slides[currentIndex].badgeSub;
+      saveState();
     });
 
-    canvas.addEventListener('pointerdown', (e) => {
-      if (!moveMode) return;
-      isDragging = true;
-      dragStartX = e.clientX - offsetX;
-      dragStartY = e.clientY - offsetY;
+    inputBadgeTitle.addEventListener('input', () => {
+      slides[currentIndex].badgeTitle = inputBadgeTitle.value;
+      badgeTitle.innerText = inputBadgeTitle.value || 'Motion Graphics';
+      saveState();
+      renderSlideListDrawer();
     });
-    window.addEventListener('pointermove', (e) => {
-      if (!moveMode || !isDragging) return;
-      offsetX = e.clientX - dragStartX;
-      offsetY = e.clientY - dragStartY;
-      canvas.style.transform = `translate(${offsetX}px, ${offsetY}px)`;
-    });
-    window.addEventListener('pointerup', () => { isDragging = false; });
 
-    // Live Camera
-    camBtn.addEventListener('click', async () => {
-      if (cameraStream) {
-        cameraStream.getTracks().forEach((t) => t.stop());
-        cameraStream = null;
-        camFeed.srcObject = null;
-        camFeed.classList.remove('active');
-        camBtn.classList.remove('btn-active');
-        camBtn.textContent = 'Live Camera';
-        moveBtn.style.display = 'none';
-        if (moveMode) moveBtn.click();
+    inputBadgeSub.addEventListener('input', () => {
+      slides[currentIndex].badgeSub = inputBadgeSub.value;
+      badgeSub.innerText = inputBadgeSub.value;
+      saveState();
+    });
+
+    displayTitle.addEventListener('input', () => {
+      slides[currentIndex].title = displayTitle.innerText.trim();
+      inputTitle.value = slides[currentIndex].title;
+      saveState();
+    });
+
+    displaySubtitle.addEventListener('input', () => {
+      slides[currentIndex].subtitle = displaySubtitle.innerText.trim();
+      inputSubtitle.value = slides[currentIndex].subtitle;
+      saveState();
+    });
+
+    inputTitle.addEventListener('input', () => {
+      slides[currentIndex].title = inputTitle.value;
+      displayTitle.innerText = inputTitle.value || 'Search here...';
+      saveState();
+    });
+
+    inputSubtitle.addEventListener('input', () => {
+      slides[currentIndex].subtitle = inputSubtitle.value;
+      displaySubtitle.innerText = inputSubtitle.value;
+      saveState();
+    });
+
+    selectIcon.addEventListener('change', () => {
+      const icon = selectIcon.value;
+      slides[currentIndex].icon = icon;
+      updateBarIcon(icon);
+      saveState();
+    });
+
+    /* ========================================================
+       CUSTOM PICTURE & VIDEO UPLOAD
+       ======================================================== */
+    function triggerImageUpload() {
+      fileUploadInput.click();
+    }
+
+    function triggerVideoUpload() {
+      videoUploadInput.click();
+    }
+
+    function handleMediaFile(file) {
+      if (!file) return;
+
+      if (file.type.startsWith('video/')) {
+        const videoUrl = URL.createObjectURL(file);
+        slides[currentIndex].mediaType = 'video';
+        slides[currentIndex].videoUrl = videoUrl;
+        slides[currentIndex].showMediaBox = true;
+        if (toggleSlideMediaBox) toggleSlideMediaBox.checked = true;
+        scene3dRig.classList.remove('text-only-mode');
+
+        saveVideoToDB(slides[currentIndex].id, file);
+
+        showcaseMainImg.style.display = 'none';
+        badgeAvatarImg.style.display = 'none';
+        playVideoSafely(showcaseMainVideo, videoUrl);
+        playVideoSafely(badgeAvatarVideo, videoUrl);
+
+        showcaseMainVideo.onloadedmetadata = () => {
+          autoFitImageAspect();
+        };
+        updateVideoPlayButtonUI(false);
+        saveState();
+        renderSlideListDrawer();
         return;
       }
 
-      if (!navigator.mediaDevices?.getUserMedia) {
-        showToast('Camera API unavailable. HTTPS par open karein.');
-        return;
-      }
+      if (file.type.startsWith('image/')) {
+        const reader = new FileReader();
+        reader.onload = (event) => {
+          const base64Img = event.target.result;
+          slides[currentIndex].mediaType = 'image';
+          delete slides[currentIndex].videoUrl;
+          deleteVideoFromDB(slides[currentIndex].id);
+          slides[currentIndex].badgeImg = base64Img;
 
-      try {
-        cameraStream = await navigator.mediaDevices.getUserMedia({
-          video: {
-            facingMode: { ideal: 'environment' },
-            width: { ideal: 1280 },
-            height: { ideal: 720 },
-            frameRate: { ideal: 30 }
-          },
-          audio: false
-        });
-        camFeed.srcObject = cameraStream;
-        camFeed.classList.add('active');
-        camBtn.classList.add('btn-active');
-        camBtn.textContent = 'Stop Camera';
-        moveBtn.style.display = 'inline-flex';
-        showToast('Camera active! Move se position set karein, ya Photo/Video record karein.');
-      } catch (_) {
-        showToast('Camera permission denied or HTTPS required.');
+          showcaseMainVideo.style.display = 'none';
+          showcaseMainVideo.pause();
+          showcaseMainImg.style.display = 'block';
+          showcaseMainImg.src = base64Img;
+
+          badgeAvatarVideo.style.display = 'none';
+          badgeAvatarVideo.pause();
+          badgeAvatarImg.style.display = 'block';
+          badgeAvatarImg.src = base64Img;
+
+          saveState();
+
+          showcaseMainImg.onload = () => {
+            autoFitImageAspect();
+          };
+        };
+        reader.readAsDataURL(file);
       }
+    }
+
+    showcaseImgViewport.addEventListener('dblclick', triggerImageUpload);
+    avatarTriggerBtn.addEventListener('click', triggerImageUpload);
+    btnUploadPicBadge.addEventListener('click', triggerImageUpload);
+    if (btnUploadVideoBadge) btnUploadVideoBadge.addEventListener('click', triggerVideoUpload);
+    uploadTriggerBox.addEventListener('click', triggerImageUpload);
+
+    // Ensure continuous repeat/loop even if browser pauses or ends video
+    [showcaseMainVideo, badgeAvatarVideo].forEach(vid => {
+      if (!vid) return;
+      vid.addEventListener('ended', () => {
+        vid.currentTime = 0;
+        vid.play().catch(() => {});
+      });
     });
 
-    // --- Photo & Video Recording (CFR MP4 for WhatsApp/Instagram + MediaRecorder fallback) ---
-    const compositeCanvas = document.createElement('canvas');
-    const compositeCtx = compositeCanvas.getContext('2d', { alpha: false });
-    let mediaRecorder = null;
-    let recordedChunks = [];
-    let recordingActive = false;
-    let recTimerInterval = null;
-    let recFrameInterval = null;
-    let recStartTime = 0;
-    let recAudioCtx = null;
-    let recOsc = null;
-
-    // WebCodecs + mp4-muxer state (CFR H.264 MP4 with fastStart)
-    const REC_FPS = 20;
-    const REC_FRAME_US = Math.round(1_000_000 / REC_FPS);
-    let useWebCodecs = false;
-    let mp4Muxer = null;
-    let videoEncoder = null;
-    let recPerfStart = 0;
-    let recFrameIndex = 0;
-
-    function drawCompositeFrame(forVideo = false) {
-      let dpr = Math.min(window.devicePixelRatio || 1, 1.5);
-      let w = Math.floor(window.innerWidth * dpr);
-      let h = Math.floor(window.innerHeight * dpr);
-
-      if (forVideo) {
-        const maxSide = Math.max(window.innerWidth, window.innerHeight);
-        const scale = maxSide > 480 ? 480 / maxSide : 1;
-        // Align to 16px macroblocks so mobile hardware H.264 encoders accept it
-        w = Math.max(16, Math.round((window.innerWidth * scale) / 16) * 16);
-        h = Math.max(16, Math.round((window.innerHeight * scale) / 16) * 16);
-        dpr = scale;
+    function updateVideoPlayButtonUI(isPaused) {
+      if (!btnToggleVideoPlay) return;
+      btnToggleVideoPlay.style.display = 'flex';
+      if (isPaused) {
+        btnToggleVideoPlay.innerHTML = `<i data-lucide="play" style="width: 14px; height: 14px;"></i><span>Start Video</span>`;
+      } else {
+        btnToggleVideoPlay.innerHTML = `<i data-lucide="pause" style="width: 14px; height: 14px;"></i><span>Pause Video</span>`;
       }
+      lucide.createIcons();
+    }
 
-      if (compositeCanvas.width !== w || compositeCanvas.height !== h) {
-        compositeCanvas.width = w;
-        compositeCanvas.height = h;
-      }
-
-      if (cameraStream && camFeed.readyState >= 2 && camFeed.videoWidth > 0) {
-        const vw = camFeed.videoWidth;
-        const vh = camFeed.videoHeight;
-        const canvasRatio = w / h;
-        const videoRatio = vw / vh;
-        let sx = 0, sy = 0, sw = vw, sh = vh;
-        if (videoRatio > canvasRatio) {
-          sw = vh * canvasRatio;
-          sx = (vw - sw) / 2;
+    if (btnToggleVideoPlay) {
+      btnToggleVideoPlay.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (showcaseMainVideo.paused) {
+          showcaseMainVideo.play().catch(() => {});
+          badgeAvatarVideo.play().catch(() => {});
+          updateVideoPlayButtonUI(false);
         } else {
-          sh = vw / canvasRatio;
-          sy = (vh - sh) / 2;
+          showcaseMainVideo.pause();
+          badgeAvatarVideo.pause();
+          updateVideoPlayButtonUI(true);
         }
-        compositeCtx.drawImage(camFeed, sx, sy, sw, sh, 0, 0, w, h);
-      } else {
-        compositeCtx.fillStyle = '#0f172a';
-        compositeCtx.fillRect(0, 0, w, h);
-      }
-
-      compositeCtx.drawImage(canvas, 0, 0, canvas.width, canvas.height, offsetX * dpr, offsetY * dpr, w, h);
-
-      // Subtle corner signature watermark on captured photos & videos
-      const wmFontSize = Math.max(10, Math.round(Math.min(w, h) * 0.026));
-      const wmPad = Math.max(8, Math.round(Math.min(w, h) * 0.025));
-      compositeCtx.save();
-      compositeCtx.font = `500 ${wmFontSize}px system-ui, -apple-system, sans-serif`;
-      compositeCtx.textAlign = 'right';
-      compositeCtx.textBaseline = 'top';
-      compositeCtx.fillStyle = 'rgba(255, 255, 255, 0.36)';
-      compositeCtx.shadowColor = 'rgba(0, 0, 0, 0.35)';
-      compositeCtx.shadowBlur = 2;
-      compositeCtx.fillText('presented by Ar.Naveed', w - wmPad, wmPad);
-      compositeCtx.restore();
+      });
     }
 
-    function triggerDownload(blob, filename) {
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = filename;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      setTimeout(() => URL.revokeObjectURL(url), 5000);
-    }
-
-    photoBtn.addEventListener('click', () => {
-      if (!modelRoot) {
-        showToast('Pehle koi .glb model upload karein.');
-        return;
-      }
-      renderer.render(scene, camera);
-      drawCompositeFrame();
-      flashOverlay.classList.add('flash');
-      setTimeout(() => flashOverlay.classList.remove('flash'), 180);
-
-      compositeCanvas.toBlob((blob) => {
-        if (!blob) return showToast('Photo capture failed.');
-        const ts = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
-        triggerDownload(blob, `ar-photo-${ts}.png`);
-        showToast('Photo saved!');
-      }, 'image/png');
+    fileUploadInput.addEventListener('change', (e) => {
+      handleMediaFile(e.target.files[0]);
+      e.target.value = '';
     });
 
-    function pickVideoMimeType(hasAudio = false) {
-      const types = hasAudio
-        ? [
-            'video/mp4;codecs=avc1.42E01E,mp4a.40.2',
-            'video/mp4;codecs=avc1,mp4a.40.2',
-            'video/mp4',
-            'video/webm;codecs=vp8,opus',
-            'video/webm;codecs=vp9,opus',
-            'video/webm'
-          ]
-        : [
-            'video/mp4;codecs=avc1.42E01E',
-            'video/mp4;codecs=avc1.42001E',
-            'video/mp4;codecs=h264',
-            'video/mp4',
-            'video/webm;codecs=vp8',
-            'video/webm;codecs=vp9',
-            'video/webm'
-          ];
-      return types.find((t) => window.MediaRecorder && MediaRecorder.isTypeSupported(t)) || '';
+    if (videoUploadInput) {
+      videoUploadInput.addEventListener('change', (e) => {
+        handleMediaFile(e.target.files[0]);
+        e.target.value = '';
+      });
     }
 
-    function encodeVideoTick(isFinal = false) {
-      if (!recordingActive && !isFinal) return;
-      if (!useWebCodecs || !videoEncoder || videoEncoder.state !== 'configured') return;
-      if (!isFinal && videoEncoder.encodeQueueSize > 12) return;
-
-      const elapsedMs = performance.now() - recPerfStart;
-      const targetIndex = Math.floor((elapsedMs / 1000) * REC_FPS) + (isFinal ? 0 : 1);
-      if (targetIndex <= recFrameIndex) return;
-
-      drawCompositeFrame(true);
-      try {
-        const baseFrame = new VideoFrame(compositeCanvas, {
-          timestamp: recFrameIndex * REC_FRAME_US,
-          duration: REC_FRAME_US
-        });
-        for (let i = recFrameIndex; i < targetIndex; i++) {
-          let f;
-          try {
-            f = (i === recFrameIndex)
-              ? baseFrame
-              : new VideoFrame(baseFrame, { timestamp: i * REC_FRAME_US, duration: REC_FRAME_US });
-          } catch (_) {
-            f = new VideoFrame(compositeCanvas, { timestamp: i * REC_FRAME_US, duration: REC_FRAME_US });
-          }
-          videoEncoder.encode(f, { keyFrame: i % REC_FPS === 0 });
-          if (f !== baseFrame) f.close();
+    // Drag and drop onto Showcase Frame
+    [showcaseImgViewport, uploadTriggerBox, viewportStage].forEach(dropZone => {
+      dropZone.addEventListener('dragover', (e) => {
+        e.preventDefault();
+        showcaseImgViewport.classList.add('drag-over');
+      });
+      dropZone.addEventListener('dragleave', () => {
+        showcaseImgViewport.classList.remove('drag-over');
+      });
+      dropZone.addEventListener('drop', (e) => {
+        e.preventDefault();
+        showcaseImgViewport.classList.remove('drag-over');
+        if (e.dataTransfer.files && e.dataTransfer.files[0]) {
+          handleMediaFile(e.dataTransfer.files[0]);
         }
-        baseFrame.close();
-        recFrameIndex = targetIndex;
-      } catch (err) {
-        showToast('Encode error: ' + (err?.message || 'Unknown'), 4000);
-        stopRecording();
+      });
+    });
+
+    /* ========================================================
+       LIQUID GLASS & STYLE CONTROLLERS
+       ======================================================== */
+    function setThemeHue(hue) {
+      document.documentElement.style.setProperty('--theme-hue', hue);
+      slides[currentIndex].hue = hue;
+      sliderHue.value = hue;
+      
+      document.querySelectorAll('.swatch-btn').forEach(btn => {
+        btn.classList.toggle('active', parseInt(btn.dataset.hue) === parseInt(hue));
+      });
+      saveState();
+    }
+
+    sliderHue.addEventListener('input', (e) => setThemeHue(e.target.value));
+
+    document.querySelectorAll('.swatch-btn').forEach(btn => {
+      btn.addEventListener('click', () => setThemeHue(btn.dataset.hue));
+    });
+
+    sliderOpacity.addEventListener('input', (e) => {
+      const val = e.target.value;
+      document.documentElement.style.setProperty('--glass-opacity', val);
+      valOpacity.innerText = `${Math.round(val * 100)}%`;
+    });
+
+    sliderBlur.addEventListener('input', (e) => {
+      const val = e.target.value;
+      document.documentElement.style.setProperty('--glass-blur', `${val}px`);
+      valBlur.innerText = `${val}px`;
+    });
+
+    sliderGlow.addEventListener('input', (e) => {
+      const val = e.target.value;
+      document.documentElement.style.setProperty('--glow-intensity', val);
+      valGlow.innerText = `${Math.round(val * 100)}%`;
+    });
+
+    toggleFloating.addEventListener('change', (e) => {
+      sceneFloatLayer.classList.toggle('floating-anim', e.target.checked);
+    });
+
+    toggleAutoplay.addEventListener('change', (e) => {
+      rowAutoplaySpeed.style.display = e.target.checked ? 'flex' : 'none';
+      if (e.target.checked) startAutoplay();
+      else stopAutoplay();
+    });
+
+    sliderAutoplayInterval.addEventListener('input', () => {
+      if (toggleAutoplay.checked) startAutoplay();
+    });
+
+    function startAutoplay() {
+      stopAutoplay();
+      const intervalSec = parseInt(sliderAutoplayInterval.value, 10) || 4;
+      autoplayTimer = setInterval(() => goToNextSlide(), intervalSec * 1000);
+    }
+
+    function stopAutoplay() {
+      if (autoplayTimer) {
+        clearInterval(autoplayTimer);
+        autoplayTimer = null;
       }
     }
 
-    async function stopRecording() {
-      if (!recordingActive) return;
-      recordingActive = false;
-      if (recTimerInterval) clearInterval(recTimerInterval);
-      recTimerInterval = null;
-      if (recFrameInterval) clearInterval(recFrameInterval);
-      recFrameInterval = null;
-      recBadge.classList.remove('active');
-      recordBtn.classList.remove('btn-recording');
-      recordBtn.textContent = 'Record MP4';
+    /* ========================================================
+       INTERACTIVE MOUSE 3D PARALLAX OVERLAY
+       ======================================================== */
+    let isTilting = true;
+    toggleTilt.addEventListener('change', (e) => {
+      isTilting = e.target.checked;
+    });
 
-      // Restore display pixel ratio
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
-      renderer.setSize(window.innerWidth, window.innerHeight);
+    viewportStage.addEventListener('mousemove', (e) => {
+      if (!isTilting || isDraggingImg) return;
+      const rect = viewportStage.getBoundingClientRect();
+      const centerX = rect.left + rect.width / 2;
+      const centerY = rect.top + rect.height / 2;
 
-      if (useWebCodecs && videoEncoder && mp4Muxer) {
-        encodeVideoTick(true);
-        useWebCodecs = false;
-        recordBtn.disabled = true;
-        const actualSecs = Math.round(recFrameIndex / REC_FPS);
-        showToast(`Saving ${actualSecs}s MP4 video...`, 3000);
-        try {
-          await videoEncoder.flush();
-          videoEncoder.close();
-          mp4Muxer.finalize();
-          const blob = new Blob([mp4Muxer.target.buffer], { type: 'video/mp4' });
-          const ts = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
-          triggerDownload(blob, `ar-video-${ts}.mp4`);
-          showToast(`${actualSecs}s MP4 saved!`, 4000);
-        } catch (err) {
-          showToast('MP4 save error: ' + (err?.message || 'Unknown'), 4000);
-        } finally {
-          videoEncoder = null;
-          mp4Muxer = null;
-          recordBtn.disabled = false;
-        }
+      const deltaX = (e.clientX - centerX) / (rect.width / 2);
+      const deltaY = (e.clientY - centerY) / (rect.height / 2);
+
+      const baseRx = globalScene.rotX;
+      const baseRy = globalScene.rotY;
+      const baseRz = globalScene.rotZ;
+
+      const liveRx = baseRx - deltaY * 5;
+      const liveRy = baseRy + deltaX * 7;
+
+      scene3dRig.style.transform = `rotateX(${liveRx}deg) rotateY(${liveRy}deg) rotateZ(${baseRz}deg)`;
+    });
+
+    viewportStage.addEventListener('mouseleave', () => {
+      if (!isTilting) return;
+      scene3dRig.style.transform = `rotateX(${globalScene.rotX}deg) rotateY(${globalScene.rotY}deg) rotateZ(${globalScene.rotZ}deg)`;
+    });
+
+    /* ========================================================
+       BUTTON & KEYBOARD SHORTCUTS
+       ======================================================== */
+    pillIconButton.addEventListener('click', (e) => {
+      e.stopPropagation();
+      goToNextSlide();
+    });
+
+    btnBadgeNext.addEventListener('click', (e) => {
+      e.stopPropagation();
+      goToNextSlide();
+    });
+
+    if (toggleSlideMediaBox) {
+      toggleSlideMediaBox.addEventListener('change', (e) => {
+        slides[currentIndex].showMediaBox = e.target.checked;
+        saveState();
+        renderCurrentSlide();
+      });
+    }
+
+    btnNextSlide.addEventListener('click', goToNextSlide);
+    btnPrevSlide.addEventListener('click', goToPrevSlide);
+    btnAddSlide.addEventListener('click', () => addNewSlide());
+    btnDrawerAddSlide.addEventListener('click', () => addNewSlide());
+
+    btnTogglePanel.addEventListener('click', () => controlDrawer.classList.toggle('collapsed'));
+    btnCloseDrawer.addEventListener('click', () => controlDrawer.classList.add('collapsed'));
+    btnCinemaMode.addEventListener('click', () => document.body.classList.toggle('cinema-mode'));
+
+    window.addEventListener('keydown', (e) => {
+      if (['INPUT', 'TEXTAREA'].includes(document.activeElement.tagName) || document.activeElement.isContentEditable) {
         return;
       }
 
-      if (mediaRecorder && mediaRecorder.state !== 'inactive') {
-        mediaRecorder.stop();
+      if (e.key === 'ArrowRight' || e.key === ' ') {
+        e.preventDefault();
+        goToNextSlide();
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        goToPrevSlide();
+      } else if (e.key === 'h' || e.key === 'H') {
+        document.body.classList.toggle('cinema-mode');
+      } else if (e.key === '+' || e.key === '=') {
+        addNewSlide();
       }
-      if (recOsc) {
-        try { recOsc.stop(); } catch (_) {}
-        recOsc = null;
+    });
+
+    /* ========================================================
+       BACKGROUND CANVAS PARTICLES WITH DYNAMIC BURST
+       ======================================================== */
+    const canvas = document.getElementById('motion-canvas');
+    const ctx = canvas.getContext('2d');
+    let particles = [];
+
+    function resizeCanvas() {
+      canvas.width = window.innerWidth;
+      canvas.height = window.innerHeight;
+    }
+    window.addEventListener('resize', resizeCanvas);
+    resizeCanvas();
+
+    class Particle {
+      constructor() { this.reset(); }
+      reset() {
+        this.x = Math.random() * canvas.width;
+        this.y = Math.random() * canvas.height;
+        this.size = Math.random() * 2.5 + 0.8;
+        this.speedX = (Math.random() - 0.5) * 0.45;
+        this.speedY = (Math.random() - 0.5) * 0.45 - 0.15;
+        this.opacity = Math.random() * 0.6 + 0.2;
       }
-      if (recAudioCtx) {
-        try { recAudioCtx.close(); } catch (_) {}
-        recAudioCtx = null;
+      update() {
+        this.x += this.speedX;
+        this.y += this.speedY;
+        if (this.x < 0 || this.x > canvas.width || this.y < 0 || this.y > canvas.height) {
+          this.reset();
+        }
+      }
+      draw() {
+        ctx.fillStyle = `hsla(var(--theme-hue), 85%, 75%, ${this.opacity})`;
+        ctx.beginPath();
+        ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+        ctx.fill();
       }
     }
 
-    function startRecTimerUI() {
-      recordingActive = true;
-      recStartTime = Date.now();
-      recPerfStart = performance.now();
-      recFrameIndex = 0;
-      recTimerEl.textContent = '00:00';
-      recBadge.classList.add('active');
-      recordBtn.classList.add('btn-recording');
-      recordBtn.textContent = 'Stop Rec';
+    for (let i = 0; i < 70; i++) particles.push(new Particle());
 
-      // Lower WebGL pixel ratio during recording for smooth mobile frame rate
-      renderer.setPixelRatio(1);
-      renderer.setSize(window.innerWidth, window.innerHeight);
-      renderer.render(scene, camera);
-
-      if (useWebCodecs) encodeVideoTick(false);
-      // Light backup interval only in case rAF throttles; main encoding runs inside animate()
-      if (recFrameInterval) clearInterval(recFrameInterval);
-      recFrameInterval = setInterval(() => {
-        if (recordingActive && !useWebCodecs) drawCompositeFrame(true);
-      }, 1000 / REC_FPS);
-
-      recTimerInterval = setInterval(() => {
-        const secs = Math.floor((Date.now() - recStartTime) / 1000);
-        const mm = String(Math.floor(secs / 60)).padStart(2, '0');
-        const ss = String(secs % 60).padStart(2, '0');
-        recTimerEl.textContent = `${mm}:${ss}`;
+    function triggerParticleBurst() {
+      particles.forEach(p => {
+        p.speedX += (Math.random() - 0.5) * 4;
+        p.speedY += (Math.random() - 0.5) * 4;
+        p.opacity = 1;
+      });
+      setTimeout(() => {
+        particles.forEach(p => {
+          p.speedX = (Math.random() - 0.5) * 0.45;
+          p.speedY = (Math.random() - 0.5) * 0.45 - 0.15;
+        });
       }, 500);
     }
 
-    async function pickWebCodecsConfig(w, h) {
-      const codecs = ['avc1.42001f', 'avc1.42E01F', 'avc1.4d001f', 'avc1.64001f', 'avc1.42001e'];
-      const hwModes = ['prefer-hardware', 'no-preference', 'prefer-software'];
-      const latencies = ['realtime', undefined];
-      for (const hw of hwModes) {
-        for (const latencyMode of latencies) {
-          for (const codec of codecs) {
-            const config = {
-              codec,
-              width: w,
-              height: h,
-              bitrate: 1_200_000,
-              framerate: REC_FPS,
-              hardwareAcceleration: hw,
-              avc: { format: 'avc' }
-            };
-            if (latencyMode) config.latencyMode = latencyMode;
-            try {
-              const support = await VideoEncoder.isConfigSupported(config);
-              if (support.supported) return config;
-            } catch (_) {}
-          }
-        }
-      }
-      return null;
+    function animateParticles() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      particles.forEach(p => { p.update(); p.draw(); });
+      requestAnimationFrame(animateParticles);
     }
+    animateParticles();
 
-    recordBtn.addEventListener('click', async () => {
-      if (!modelRoot) {
-        showToast('Pehle koi .glb model upload karein.');
-        return;
-      }
-      if (recordingActive) return stopRecording();
+    /* ========================================================
+       TRANSPARENT LIQUID GLASS CURSOR ENGINE
+       ======================================================== */
+    if (glassCursor) {
+      document.addEventListener('mousemove', (e) => {
+        glassCursor.style.opacity = '1';
+        glassCursor.style.left = (e.clientX - 4) + 'px';
+        glassCursor.style.top = (e.clientY - 2) + 'px';
 
-      renderer.render(scene, camera);
-      drawCompositeFrame(true);
-      const w = compositeCanvas.width;
-      const h = compositeCanvas.height;
-
-      // Prefer CFR WebCodecs + mp4-muxer (produces standard fastStart MP4 with exact duration for WhatsApp/Instagram)
-      if (typeof VideoEncoder !== 'undefined' && typeof VideoFrame !== 'undefined') {
-        try {
-          const config = await pickWebCodecsConfig(w, h);
-          if (config) {
-            mp4Muxer = new Mp4Muxer.Muxer({
-              target: new Mp4Muxer.ArrayBufferTarget(),
-              video: { codec: 'avc', width: w, height: h },
-              fastStart: 'in-memory',
-              firstTimestampBehavior: 'offset'
-            });
-            videoEncoder = new VideoEncoder({
-              output: (chunk, meta) => mp4Muxer.addVideoChunk(chunk, meta),
-              error: () => { stopRecording(); }
-            });
-            videoEncoder.configure(config);
-            useWebCodecs = true;
-            startRecTimerUI();
-            showToast('Recording HD MP4...', 2000);
-            return;
-          }
-        } catch (_) {
-          useWebCodecs = false;
-          videoEncoder = null;
-          mp4Muxer = null;
-        }
-      }
-
-      if (!window.MediaRecorder || !compositeCanvas.captureStream) {
-        showToast('Video recording supported nahi hai.');
-        return;
-      }
-
-      const videoStream = compositeCanvas.captureStream(REC_FPS);
-      const tracks = [...videoStream.getVideoTracks()];
-      let hasAudio = false;
-
-      // Add a silent audio track so WhatsApp locks the video to real-time duration
-      try {
-        const AudioCtx = window.AudioContext || window.webkitAudioContext;
-        if (AudioCtx) {
-          recAudioCtx = new AudioCtx();
-          const dest = recAudioCtx.createMediaStreamDestination();
-          recOsc = recAudioCtx.createOscillator();
-          const gain = recAudioCtx.createGain();
-          gain.gain.value = 0;
-          recOsc.connect(gain);
-          gain.connect(dest);
-          recOsc.start();
-          const audioTrack = dest.stream.getAudioTracks()[0];
-          if (audioTrack) {
-            tracks.push(audioTrack);
-            hasAudio = true;
-          }
-        }
-      } catch (_) {}
-
-      const stream = new MediaStream(tracks);
-      const mimeType = pickVideoMimeType(hasAudio);
-      recordedChunks = [];
-
-      try {
-        const options = mimeType
-          ? { mimeType, videoBitsPerSecond: 2500000 }
-          : { videoBitsPerSecond: 2500000 };
-        mediaRecorder = new MediaRecorder(stream, options);
-      } catch (_) {
-        try {
-          mediaRecorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
-        } catch (__) {
-          showToast('Recording start nahi ho saki.');
-          return;
-        }
-      }
-
-      mediaRecorder.ondataavailable = (e) => {
-        if (e.data && e.data.size > 0) recordedChunks.push(e.data);
-      };
-
-      mediaRecorder.onerror = () => {
-        stopRecording();
-        showToast('Recording error occurred.');
-      };
-
-      mediaRecorder.onstop = () => {
-        const durationMs = Math.max(1000, Date.now() - recStartTime);
-        const usedType = mediaRecorder.mimeType || mimeType || 'video/webm';
-        const isMp4 = usedType.includes('mp4');
-        const ext = isMp4 ? 'mp4' : 'webm';
-        const rawBlob = new Blob(recordedChunks, { type: usedType });
-        const ts = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
-
-        const saveFinal = (finalBlob) => {
-          triggerDownload(finalBlob, `ar-video-${ts}.${ext}`);
-          showToast(isMp4 ? 'MP4 saved [MR]!' : 'Video saved (.webm) [MR].', 4000);
-        };
-
-        if (!isMp4 && typeof window.ysFixWebmDuration === 'function') {
-          try {
-            window.ysFixWebmDuration(rawBlob, durationMs, (fixedBlob) => {
-              saveFinal(fixedBlob || rawBlob);
-            }, { logger: false });
-          } catch (_) {
-            saveFinal(rawBlob);
-          }
+        const target = e.target;
+        if (target && target.closest('button, a, [contenteditable="true"], input, select, .pill-icon-box, .nav-dot, .floating-orb-badge, .upload-box, .slide-item-card, .caption-avatar-box, .badge-icon-btn')) {
+          glassCursor.classList.add('hovering');
         } else {
-          saveFinal(rawBlob);
-        }
-      };
-
-      useWebCodecs = false;
-      mediaRecorder.start();
-      startRecTimerUI();
-      showToast('Recording [MR]...', 2000);
-    });
-
-    // --- Animation Loop ---
-    const clock = new THREE.Clock();
-    function animate() {
-      requestAnimationFrame(animate);
-      const t = clock.getElapsedTime();
-
-      controls.update();
-
-      meshEntries.forEach(({ origMat, holoMat, rimMesh }) => {
-        holoMat.uniforms.uTime.value = t;
-        if (fxBlink) {
-          const pulse = 0.25 + 0.75 * (0.5 + 0.5 * Math.sin(t * 6.0));
-          const mats = Array.isArray(origMat) ? origMat : [origMat];
-          mats.forEach((m) => {
-            if (!fxHologram) {
-              m.transparent = true;
-              m.opacity = pulse;
-            }
-          });
-          holoMat.uniforms.uIntensity.value = (holoIntensity / 100) * pulse;
-          rimMesh.material.uniforms.uIntensity.value = 0.95 * pulse;
+          glassCursor.classList.remove('hovering');
         }
       });
 
-      if (laserGroup.visible) {
-        laserRingMat.opacity = 0.7 + 0.3 * Math.sin(t * 8.0);
+      document.addEventListener('mousedown', () => glassCursor.classList.add('clicking'));
+      document.addEventListener('mouseup', () => glassCursor.classList.remove('clicking'));
+      document.addEventListener('mouseleave', () => {
+        glassCursor.style.opacity = '0';
+      });
+    }
+
+    /* ========================================================
+       MP4 VIDEO RECORDING ENGINE (60 FPS HD CLEAN EXPORT)
+       ======================================================== */
+    let mediaRecorder = null;
+    let recordedChunks = [];
+    let recTimerInterval = null;
+    let recAutoStopTimeout = null;
+    let recToastTimeout = null;
+    let recSeconds = 0;
+    let currentRecordingStream = null;
+    let selectedRecDuration = 10;
+
+    const btnStartRecord = document.getElementById('btn-start-record');
+    const btnDrawerRecord = document.getElementById('btn-drawer-record');
+    const recordingHud = document.getElementById('recording-hud');
+    const recTimerDisplay = document.getElementById('rec-timer-display');
+    const btnStopRecordHud = document.getElementById('btn-stop-record-hud');
+
+    const recSetupModal = document.getElementById('rec-setup-modal');
+    const btnCloseSetupModal = document.getElementById('btn-close-setup-modal');
+    const btnCancelSetup = document.getElementById('btn-cancel-setup');
+    const btnConfirmStartRec = document.getElementById('btn-confirm-start-rec');
+    const checkHideRecBar = document.getElementById('check-hide-rec-bar');
+    const checkAutoFullscreen = document.getElementById('check-auto-fullscreen');
+    const checkAutoSlides = document.getElementById('check-auto-slides');
+    const recDurationButtons = document.querySelectorAll('#rec-duration-group .pill-tab-btn');
+    const cleanRecToast = document.getElementById('clean-rec-toast');
+
+    const videoModalBackdrop = document.getElementById('video-modal-backdrop');
+    const modalVideoPreview = document.getElementById('modal-video-preview');
+    const btnDownloadMp4 = document.getElementById('btn-download-mp4');
+    const btnCloseVideoModal = document.getElementById('btn-close-video-modal');
+    const btnRecAgain = document.getElementById('btn-rec-again');
+
+    const toggleRecAutoplay = document.getElementById('toggle-rec-autoplay');
+    const toggleRecClean = document.getElementById('toggle-rec-clean');
+
+    recDurationButtons.forEach(btn => {
+      btn.addEventListener('click', () => {
+        recDurationButtons.forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        selectedRecDuration = parseInt(btn.dataset.sec, 10) || 0;
+      });
+    });
+
+    function openRecordSetupModal() {
+      if (mediaRecorder && mediaRecorder.state === 'recording') {
+        stopScreenRecording();
+        return;
+      }
+      if (toggleRecClean && checkHideRecBar) checkHideRecBar.checked = toggleRecClean.checked;
+      if (checkAutoSlides) {
+        checkAutoSlides.checked = (toggleAutoplay && toggleAutoplay.checked) || (toggleRecAutoplay && toggleRecAutoplay.checked);
+      }
+      recSetupModal.classList.add('open');
+      lucide.createIcons();
+    }
+
+    function closeRecordSetupModal() {
+      recSetupModal.classList.remove('open');
+    }
+
+    async function startScreenRecording() {
+      if (mediaRecorder && mediaRecorder.state === 'recording') {
+        stopScreenRecording();
+        return;
       }
 
-      renderer.render(scene, camera);
+      const hideBars = checkHideRecBar ? checkHideRecBar.checked : true;
+      const useFullscreen = checkAutoFullscreen ? checkAutoFullscreen.checked : true;
+      const useAutoSlides = checkAutoSlides ? checkAutoSlides.checked : false;
 
-      if (recordingActive && useWebCodecs) {
-        const nowMs = performance.now() - recPerfStart;
-        const targetIndex = Math.floor((nowMs / 1000) * REC_FPS) + 1;
-        if (targetIndex > recFrameIndex) {
-          encodeVideoTick(false);
+      closeRecordSetupModal();
+
+      try {
+        if (useFullscreen && !document.fullscreenElement) {
+          try {
+            await document.documentElement.requestFullscreen();
+            await new Promise(r => setTimeout(r, 450));
+          } catch (fsErr) {
+            console.warn('Fullscreen request declined or unavailable:', fsErr);
+          }
+        }
+
+        const stream = await navigator.mediaDevices.getDisplayMedia({
+          video: {
+            displaySurface: 'browser',
+            frameRate: { ideal: 60, max: 60 },
+            width: { ideal: 1920 },
+            height: { ideal: 1080 }
+          },
+          audio: false,
+          preferCurrentTab: true,
+          selfBrowserSurface: 'include',
+          surfaceSwitching: 'exclude'
+        });
+
+        currentRecordingStream = stream;
+
+        // Prioritize native MP4 MIME types
+        const possibleMimes = [
+          'video/mp4;codecs=avc1',
+          'video/mp4;codecs=h264',
+          'video/mp4',
+          'video/webm;codecs=h264',
+          'video/webm;codecs=vp9',
+          'video/webm'
+        ];
+        let chosenMime = '';
+        for (const m of possibleMimes) {
+          if (MediaRecorder.isTypeSupported(m)) {
+            chosenMime = m;
+            break;
+          }
+        }
+
+        recordedChunks = [];
+        const recorderOptions = chosenMime ? { mimeType: chosenMime, videoBitsPerSecond: 8500000 } : {};
+        mediaRecorder = new MediaRecorder(stream, recorderOptions);
+
+        mediaRecorder.ondataavailable = (e) => {
+          if (e.data && e.data.size > 0) {
+            recordedChunks.push(e.data);
+          }
+        };
+
+        mediaRecorder.onstop = () => {
+          finishRecording(chosenMime);
+        };
+
+        stream.getVideoTracks()[0].onended = () => {
+          if (mediaRecorder && mediaRecorder.state !== 'inactive') {
+            mediaRecorder.stop();
+          }
+        };
+
+        mediaRecorder.start(250);
+
+        btnStartRecord.innerHTML = `<i data-lucide="square" style="color: #ff4757; fill: #ff4757;"></i><span>Recording...</span>`;
+        if (btnDrawerRecord) {
+          btnDrawerRecord.innerHTML = `<i data-lucide="square" style="fill: #fff;"></i><span>Stop Recording</span>`;
+        }
+        lucide.createIcons();
+
+        if (hideBars) {
+          document.body.classList.add('recording-pure-clean');
+          recordingHud.classList.remove('active');
+          if (cleanRecToast) {
+            cleanRecToast.style.display = 'flex';
+            if (recToastTimeout) clearTimeout(recToastTimeout);
+            recToastTimeout = setTimeout(() => {
+              cleanRecToast.style.display = 'none';
+            }, 3000);
+          }
+        } else {
+          document.body.classList.remove('recording-pure-clean');
+          recordingHud.classList.add('active');
+        }
+
+        if (useAutoSlides) {
+          startAutoplay();
+        } else {
+          stopAutoplay();
+        }
+
+        recSeconds = 0;
+        updateRecTimerDisplay();
+        recTimerInterval = setInterval(() => {
+          recSeconds++;
+          updateRecTimerDisplay();
+        }, 1000);
+
+        if (recAutoStopTimeout) clearTimeout(recAutoStopTimeout);
+        if (selectedRecDuration > 0) {
+          recAutoStopTimeout = setTimeout(() => {
+            stopScreenRecording();
+          }, selectedRecDuration * 1000);
+        }
+
+      } catch (err) {
+        console.warn('Record initiation cancelled or error:', err);
+        if (document.fullscreenElement) {
+          document.exitFullscreen().catch(() => {});
         }
       }
     }
-    animate();
+
+    function updateRecTimerDisplay() {
+      const mins = String(Math.floor(recSeconds / 60)).padStart(2, '0');
+      const secs = String(recSeconds % 60).padStart(2, '0');
+      recTimerDisplay.innerText = `${mins}:${secs}`;
+    }
+
+    function stopScreenRecording() {
+      if (recAutoStopTimeout) {
+        clearTimeout(recAutoStopTimeout);
+        recAutoStopTimeout = null;
+      }
+      if (mediaRecorder && mediaRecorder.state !== 'inactive') {
+        mediaRecorder.stop();
+      }
+      if (currentRecordingStream) {
+        currentRecordingStream.getTracks().forEach(track => track.stop());
+      }
+    }
+
+    function finishRecording(chosenMime) {
+      if (recTimerInterval) {
+        clearInterval(recTimerInterval);
+        recTimerInterval = null;
+      }
+      if (recAutoStopTimeout) {
+        clearTimeout(recAutoStopTimeout);
+        recAutoStopTimeout = null;
+      }
+      if (recToastTimeout) {
+        clearTimeout(recToastTimeout);
+        recToastTimeout = null;
+      }
+
+      if (cleanRecToast) cleanRecToast.style.display = 'none';
+      recordingHud.classList.remove('active');
+      document.body.classList.remove('cinema-mode', 'recording-pure-clean');
+
+      if (!toggleAutoplay || !toggleAutoplay.checked) {
+        stopAutoplay();
+      }
+
+      if (document.fullscreenElement) {
+        document.exitFullscreen().catch(() => {});
+      }
+
+      btnStartRecord.innerHTML = `<i data-lucide="video" style="color: #ff4757;"></i><span>Record MP4</span>`;
+      if (btnDrawerRecord) {
+        btnDrawerRecord.innerHTML = `<i data-lucide="circle" style="fill: #fff;"></i><span>Start Recording (MP4)</span>`;
+      }
+      lucide.createIcons();
+
+      const blob = new Blob(recordedChunks, { type: 'video/mp4' });
+      const videoUrl = URL.createObjectURL(blob);
+
+      modalVideoPreview.src = videoUrl;
+      const filename = `aura-3d-showcase-${Date.now()}.mp4`;
+      btnDownloadMp4.href = videoUrl;
+      btnDownloadMp4.setAttribute('download', filename);
+
+      videoModalBackdrop.classList.add('open');
+
+      // Auto trigger download
+      const tempLink = document.createElement('a');
+      tempLink.href = videoUrl;
+      tempLink.download = filename;
+      document.body.appendChild(tempLink);
+      tempLink.click();
+      document.body.removeChild(tempLink);
+    }
+
+    btnStartRecord.addEventListener('click', openRecordSetupModal);
+    if (btnDrawerRecord) btnDrawerRecord.addEventListener('click', openRecordSetupModal);
+    if (btnConfirmStartRec) btnConfirmStartRec.addEventListener('click', startScreenRecording);
+    if (btnCancelSetup) btnCancelSetup.addEventListener('click', closeRecordSetupModal);
+    if (btnCloseSetupModal) btnCloseSetupModal.addEventListener('click', closeRecordSetupModal);
+    if (recSetupModal) {
+      recSetupModal.addEventListener('click', (e) => {
+        if (e.target === recSetupModal) closeRecordSetupModal();
+      });
+    }
+    btnStopRecordHud.addEventListener('click', stopScreenRecording);
+
+    window.addEventListener('keydown', (e) => {
+      if (mediaRecorder && mediaRecorder.state === 'recording') {
+        if (e.key === 'Escape' || e.key === 'r' || e.key === 'R') {
+          e.preventDefault();
+          stopScreenRecording();
+        }
+      }
+    });
+
+    btnCloseVideoModal.addEventListener('click', () => {
+      videoModalBackdrop.classList.remove('open');
+      modalVideoPreview.pause();
+    });
+
+    btnRecAgain.addEventListener('click', () => {
+      videoModalBackdrop.classList.remove('open');
+      modalVideoPreview.pause();
+      setTimeout(openRecordSetupModal, 250);
+    });
+
+    videoModalBackdrop.addEventListener('click', (e) => {
+      if (e.target === videoModalBackdrop) {
+        videoModalBackdrop.classList.remove('open');
+        modalVideoPreview.pause();
+      }
+    });
+
+    /* Initial Load */
+    renderCurrentSlide();
+    restoreVideosFromDB();
   </script>
 </body>
 </html>
