@@ -1,0 +1,1231 @@
+<!DOCTYPE html>
+<html lang="ur" dir="ltr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="theme-color" content="#07070b">
+  <link rel="manifest" href="./manifest.json">
+  <title>AURA 3D — Mobile AR & VR Studio</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <style>
+    :root {
+      --theme-hue: 275;
+      --theme-sat: 92%;
+      --theme-light: 65%;
+      --glow-color: hsla(var(--theme-hue), var(--theme-sat), var(--theme-light), 0.9);
+      --glow-soft: hsla(var(--theme-hue), var(--theme-sat), var(--theme-light), 0.4);
+      --glass-opacity: 0.28;
+      --glass-blur: 32px;
+      --panel-vis: 1;
+      --stage-scale: 1;
+      --pos-x: 0px;
+      --pos-y: 0px;
+      --pos-z: 0px;
+      --rot-x: 14deg;
+      --rot-y: -14deg;
+      --rot-z: 0deg;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #050508;
+      color: #fff;
+      font-family: 'Outfit', sans-serif;
+      touch-action: none;
+    }
+
+    /* Live AR Camera Passthrough Feed */
+    #ar-camera-video {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      z-index: 0;
+      display: none;
+      background: #000;
+    }
+
+    body.mode-ar #ar-camera-video {
+      display: block;
+    }
+
+    /* Studio Ambient Background (hidden in AR Camera mode) */
+    .studio-bg {
+      position: fixed;
+      inset: 0;
+      background: radial-gradient(circle at 50% 35%, #1d1936 0%, #0b0a14 55%, #040407 100%);
+      z-index: 0;
+      transition: opacity 0.35s ease;
+      pointer-events: none;
+    }
+
+    body.mode-ar .studio-bg {
+      opacity: 0;
+    }
+
+    /* Top Mobile Mode Switcher */
+    .mobile-topbar {
+      position: fixed;
+      top: max(12px, env(safe-area-inset-top));
+      left: 12px;
+      right: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      z-index: 50;
+      pointer-events: none;
+    }
+
+    .mobile-topbar > * {
+      pointer-events: auto;
+    }
+
+    .mode-pill-group {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      background: rgba(12, 12, 22, 0.72);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      border: 1px solid rgba(255, 255, 255, 0.24);
+      border-radius: 9999px;
+      padding: 4px;
+      box-shadow: 0 8px 28px rgba(0, 0, 0, 0.5);
+    }
+
+    .mode-btn {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      border: none;
+      background: transparent;
+      color: rgba(255, 255, 255, 0.78);
+      font-family: inherit;
+      font-size: 0.76rem;
+      font-weight: 600;
+      padding: 7px 12px;
+      border-radius: 9999px;
+      cursor: pointer;
+      transition: all 0.2s ease;
+    }
+
+    .mode-btn.active {
+      background: var(--glow-color);
+      color: #fff;
+      box-shadow: 0 0 18px var(--glow-soft);
+    }
+
+    .icon-pill-btn {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      height: 36px;
+      padding: 0 12px;
+      border-radius: 9999px;
+      background: rgba(12, 12, 22, 0.72);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      border: 1px solid rgba(255, 255, 255, 0.24);
+      color: #fff;
+      font-family: inherit;
+      font-size: 0.75rem;
+      font-weight: 600;
+      text-decoration: none;
+      cursor: pointer;
+    }
+
+    .icon-pill-btn.active {
+      border-color: var(--glow-color);
+      box-shadow: 0 0 16px var(--glow-soft);
+      color: #fff;
+    }
+
+    /* Main Viewport Container (Single view in 3D/AR, Dual Eye in VR) */
+    .xr-stage-container {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 5;
+      overflow: hidden;
+    }
+
+    .eye-viewport {
+      position: relative;
+      flex: 1;
+      height: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      perspective: 1100px;
+      overflow: hidden;
+    }
+
+    #eye-right {
+      display: none;
+      border-left: 2px solid rgba(255, 255, 255, 0.22);
+    }
+
+    body.mode-vr #eye-right {
+      display: flex;
+    }
+
+    body.mode-vr .eye-viewport {
+      perspective: 900px;
+    }
+
+    /* VR Center Reticle Dot */
+    .vr-reticle {
+      display: none;
+      position: absolute;
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: rgba(255, 255, 255, 0.75);
+      box-shadow: 0 0 8px var(--glow-color);
+      pointer-events: none;
+      z-index: 30;
+    }
+
+    body.mode-vr .vr-reticle {
+      display: block;
+    }
+
+    /* 3D Scene Rig with Full 360 Rotation & Position */
+    .xr-rig {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 18px;
+      transform-style: preserve-3d;
+      transform: translate3d(var(--pos-x), var(--pos-y), var(--pos-z)) scale(var(--stage-scale)) rotateX(var(--rot-x)) rotateY(var(--rot-y)) rotateZ(var(--rot-z));
+      transition: transform 0.06s linear;
+      width: min(560px, 88vw);
+    }
+
+    body.mode-vr .xr-rig {
+      width: 44vw;
+      transform: translate3d(var(--pos-x), var(--pos-y), var(--pos-z)) scale(calc(var(--stage-scale) * 0.72)) rotateX(var(--rot-x)) rotateY(var(--rot-y)) rotateZ(var(--rot-z));
+    }
+
+    .xr-rig.text-only .xr-media-card {
+      display: none;
+    }
+
+    /* Liquid Glass Showcase Card with Real 3D Depth & Panel Visibility */
+    .xr-media-card {
+      position: relative;
+      width: 100%;
+      height: min(320px, 42vh);
+      border-radius: 26px;
+      background: linear-gradient(135deg,
+        hsla(var(--theme-hue), 70%, 45%, calc(var(--glass-opacity) * var(--panel-vis))) 0%,
+        hsla(var(--theme-hue), 85%, 20%, calc(var(--glass-opacity) * 1.3 * var(--panel-vis))) 100%);
+      backdrop-filter: blur(calc(var(--glass-blur) * var(--panel-vis))) saturate(200%);
+      -webkit-backdrop-filter: blur(calc(var(--glass-blur) * var(--panel-vis))) saturate(200%);
+      border: 2.5px solid rgba(255, 255, 255, calc(0.75 * var(--panel-vis)));
+      box-shadow:
+        0 0 calc(48px * var(--panel-vis)) -4px hsla(var(--theme-hue), var(--theme-sat), var(--theme-light), calc(0.55 * var(--panel-vis))),
+        0 calc(28px * var(--panel-vis)) calc(65px * var(--panel-vis)) rgba(0, 0, 0, calc(0.8 * var(--panel-vis))),
+        inset 0 2px 6px rgba(255, 255, 255, calc(0.9 * var(--panel-vis)));
+      overflow: visible;
+      display: flex;
+      flex-direction: column;
+      transform-style: preserve-3d;
+      backface-visibility: visible;
+    }
+
+    /* 3D Extruded Back Depth Layer */
+    .xr-media-card::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      border-radius: 26px;
+      background: hsla(var(--theme-hue), 65%, 18%, calc(0.55 * var(--panel-vis)));
+      border: 1.5px solid rgba(255, 255, 255, calc(0.28 * var(--panel-vis)));
+      transform: translateZ(-16px);
+      pointer-events: none;
+    }
+
+    .xr-media-inner {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      border-radius: 24px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      transform: translateZ(2px);
+    }
+
+    .xr-media-viewport {
+      position: relative;
+      flex: 1;
+      width: 100%;
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: rgba(0, 0, 0, calc(0.38 * var(--panel-vis)));
+    }
+
+    .xr-media-el {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      pointer-events: none;
+    }
+
+    .xr-caption-bar {
+      height: 64px;
+      min-height: 64px;
+      background: rgba(12, 12, 22, calc(0.78 * var(--panel-vis)));
+      backdrop-filter: blur(calc(18px * var(--panel-vis)));
+      border-top: 1px solid rgba(255, 255, 255, calc(0.25 * var(--panel-vis)));
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 14px;
+      gap: 10px;
+    }
+
+    .xr-caption-text {
+      flex: 1;
+      overflow: hidden;
+    }
+
+    .xr-caption-title {
+      font-size: 1rem;
+      font-weight: 700;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .xr-caption-sub {
+      font-size: 0.74rem;
+      color: rgba(255, 255, 255, 0.72);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* Floating Glass Pill Bar with 3D Depth & Panel Visibility */
+    .xr-pill-bar {
+      position: relative;
+      width: 100%;
+      min-height: 66px;
+      border-radius: 9999px;
+      background: linear-gradient(135deg,
+        hsla(var(--theme-hue), 70%, 45%, calc(var(--glass-opacity) * var(--panel-vis))) 0%,
+        hsla(var(--theme-hue), 85%, 20%, calc(var(--glass-opacity) * 1.35 * var(--panel-vis))) 100%);
+      backdrop-filter: blur(calc(var(--glass-blur) * var(--panel-vis))) saturate(200%);
+      -webkit-backdrop-filter: blur(calc(var(--glass-blur) * var(--panel-vis))) saturate(200%);
+      border: 2.5px solid rgba(255, 255, 255, calc(0.75 * var(--panel-vis)));
+      box-shadow:
+        0 0 calc(42px * var(--panel-vis)) -4px hsla(var(--theme-hue), var(--theme-sat), var(--theme-light), calc(0.55 * var(--panel-vis))),
+        0 calc(20px * var(--panel-vis)) calc(48px * var(--panel-vis)) rgba(0, 0, 0, calc(0.75 * var(--panel-vis))),
+        inset 0 2px 5px rgba(255, 255, 255, calc(0.9 * var(--panel-vis)));
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 18px 10px 22px;
+      transform: translateZ(36px);
+      transform-style: preserve-3d;
+      backface-visibility: visible;
+    }
+
+    .xr-pill-bar::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      border-radius: 9999px;
+      background: hsla(var(--theme-hue), 65%, 18%, calc(0.5 * var(--panel-vis)));
+      border: 1.5px solid rgba(255, 255, 255, calc(0.25 * var(--panel-vis)));
+      transform: translateZ(-14px);
+      pointer-events: none;
+    }
+
+    .xr-pill-title {
+      font-size: 1.15rem;
+      font-weight: 600;
+      text-shadow: 0 2px 10px rgba(0, 0, 0, 0.65);
+    }
+
+    .xr-pill-sub {
+      font-size: 0.75rem;
+      color: rgba(255, 255, 255, 0.78);
+    }
+
+    .xr-pill-icon {
+      width: 40px;
+      height: 40px;
+      border-radius: 50%;
+      background: rgba(255, 255, 255, calc(0.14 * var(--panel-vis)));
+      border: 1.5px solid rgba(255, 255, 255, calc(0.5 * var(--panel-vis)));
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      box-shadow: 0 0 calc(18px * var(--panel-vis)) var(--glow-soft);
+    }
+
+    /* Transparent AR Ground Shadow Plane with Realistic Cast Shade */
+    .xr-ground-plane {
+      position: relative;
+      width: 102%;
+      height: 110px;
+      margin-top: 6px;
+      border-radius: 30px;
+      background: linear-gradient(180deg, rgba(255, 255, 255, calc(0.11 * var(--panel-vis))) 0%, transparent 100%);
+      border-top: 1.5px solid rgba(255, 255, 255, calc(0.32 * var(--panel-vis)));
+      transform: rotateX(78deg) translateZ(-28px);
+      box-shadow: 0 22px 50px rgba(0, 0, 0, calc(0.65 * var(--panel-vis)));
+      pointer-events: none;
+      overflow: hidden;
+    }
+
+    .xr-ground-shadow {
+      position: absolute;
+      top: 12px;
+      left: 10%;
+      right: 10%;
+      height: 64px;
+      border-radius: 50%;
+      background: radial-gradient(ellipse at center, rgba(0, 0, 0, 0.85) 0%, transparent 72%);
+      filter: blur(16px);
+    }
+
+    .xr-ground-glow {
+      position: absolute;
+      top: 18px;
+      left: 18%;
+      right: 18%;
+      height: 50px;
+      border-radius: 50%;
+      background: radial-gradient(ellipse at center, var(--glow-soft) 0%, transparent 75%);
+      filter: blur(18px);
+      opacity: calc(0.85 * var(--panel-vis));
+    }
+
+    /* 3D Position, 360 Rotation & Transparency Control Drawer */
+    .xr-drawer {
+      position: fixed;
+      top: 60px;
+      right: 14px;
+      width: min(320px, 90vw);
+      max-height: calc(100vh - 130px);
+      overflow-y: auto;
+      background: rgba(12, 12, 22, 0.9);
+      backdrop-filter: blur(26px);
+      -webkit-backdrop-filter: blur(26px);
+      border: 1.5px solid rgba(255, 255, 255, 0.25);
+      border-radius: 22px;
+      padding: 16px;
+      z-index: 70;
+      display: none;
+      flex-direction: column;
+      gap: 12px;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.85);
+    }
+    .xr-drawer.open { display: flex; }
+    .xr-drawer-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 0.78rem;
+      color: rgba(255, 255, 255, 0.85);
+    }
+    .xr-drawer input[type="range"] {
+      width: 100%;
+      accent-color: var(--glow-color);
+      cursor: pointer;
+    }
+    .xr-drawer-btn {
+      width: 100%;
+      padding: 8px 12px;
+      border-radius: 12px;
+      border: 1px solid rgba(255, 255, 255, 0.25);
+      background: rgba(255, 255, 255, 0.08);
+      color: #fff;
+      font-family: inherit;
+      font-size: 0.78rem;
+      font-weight: 600;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+    }
+    .xr-drawer-btn.active {
+      background: var(--glow-color);
+      border-color: #fff;
+    }
+
+    /* Bottom Mobile Controls */
+    .mobile-bottombar {
+      position: fixed;
+      bottom: max(14px, env(safe-area-inset-bottom));
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      background: rgba(12, 12, 22, 0.78);
+      backdrop-filter: blur(22px);
+      -webkit-backdrop-filter: blur(22px);
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      border-radius: 9999px;
+      padding: 6px 14px;
+      z-index: 50;
+      box-shadow: 0 10px 35px rgba(0, 0, 0, 0.65);
+    }
+
+    .nav-btn {
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      border: none;
+      background: rgba(255, 255, 255, 0.1);
+      color: #fff;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+    }
+
+    .nav-btn:active {
+      background: var(--glow-color);
+      transform: scale(0.92);
+    }
+
+    .slide-badge-counter {
+      font-size: 0.82rem;
+      font-weight: 700;
+      min-width: 44px;
+      text-align: center;
+    }
+
+    body.mode-vr .mobile-bottombar {
+      opacity: 0.35;
+    }
+
+    /* AR Status Toast */
+    .xr-toast {
+      position: fixed;
+      top: 64px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(12, 12, 24, 0.85);
+      border: 1px solid var(--glow-color);
+      border-radius: 9999px;
+      padding: 6px 14px;
+      font-size: 0.76rem;
+      color: #fff;
+      z-index: 60;
+      display: none;
+      white-space: nowrap;
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.6);
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Live AR Camera Passthrough -->
+  <video id="ar-camera-video" autoplay playsinline muted></video>
+  <div class="studio-bg"></div>
+
+  <div class="xr-toast" id="xr-toast">AR / VR Ready</div>
+
+  <!-- Top Mobile Controls -->
+  <div class="mobile-topbar">
+    <div class="mode-pill-group">
+      <button class="mode-btn active" id="btn-mode-3d" data-mode="3d">
+        <i data-lucide="box" style="width:14px;height:14px;"></i>
+        <span>3D</span>
+      </button>
+      <button class="mode-btn" id="btn-mode-ar" data-mode="ar">
+        <i data-lucide="camera" style="width:14px;height:14px;"></i>
+        <span>AR Cam</span>
+      </button>
+      <button class="mode-btn" id="btn-mode-vr" data-mode="vr">
+        <i data-lucide="glasses" style="width:14px;height:14px;"></i>
+        <span>VR Dual</span>
+      </button>
+    </div>
+
+    <div style="display:flex; gap:6px; align-items:center;">
+      <button class="icon-pill-btn" id="btn-gyro" title="Enable Gyroscope 3D Tracking">
+        <i data-lucide="compass" style="width:14px;height:14px;"></i>
+        <span>Gyro</span>
+      </button>
+      <button class="icon-pill-btn" id="btn-recenter" title="Recenter 3D View">
+        <i data-lucide="crosshair" style="width:14px;height:14px;"></i>
+      </button>
+      <button class="icon-pill-btn" id="btn-xr-controls" title="3D Position, 360° Rotation & Glass Visibility">
+        <i data-lucide="move-3d" style="width:14px;height:14px;"></i>
+        <span>3D Position</span>
+      </button>
+      <a class="icon-pill-btn" href="./index.html" title="Back to Desktop Studio">
+        <i data-lucide="sliders-horizontal" style="width:14px;height:14px;"></i>
+      </a>
+    </div>
+  </div>
+
+  <!-- 3D Position, 360° Rotation & Glass Visibility Drawer -->
+  <aside class="xr-drawer" id="xr-drawer">
+    <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid rgba(255,255,255,0.14); padding-bottom:8px;">
+      <strong style="font-size:0.9rem;">3D Position, Depth & 360°</strong>
+      <button id="btn-close-xr-drawer" style="background:none;border:none;color:#fff;cursor:pointer;">
+        <i data-lucide="x" style="width:16px;height:16px;"></i>
+      </button>
+    </div>
+
+    <!-- Glass Panel Visibility Bar (0% = Gaib, 100% = Visible) -->
+    <div>
+      <div class="xr-drawer-row">
+        <span>3D Glass Panel Visibility:</span>
+        <span id="val-panel-vis">100%</span>
+      </div>
+      <input type="range" id="slider-panel-vis" min="0" max="1" step="0.02" value="1">
+    </div>
+
+    <!-- Drag Mode & Auto 360 Rotate -->
+    <div style="display:flex; gap:8px;">
+      <button class="xr-drawer-btn" id="btn-drag-move-mode">
+        <i data-lucide="move" style="width:14px;height:14px;"></i>
+        <span>Move Position</span>
+      </button>
+      <button class="xr-drawer-btn" id="btn-auto-360">
+        <i data-lucide="rotate-cw" style="width:14px;height:14px;"></i>
+        <span>Auto 360°</span>
+      </button>
+    </div>
+
+    <!-- Position Sliders -->
+    <div>
+      <div class="xr-drawer-row"><span>Position X (Left / Right):</span><span id="val-pos-x">0px</span></div>
+      <input type="range" id="slider-pos-x" min="-320" max="320" step="5" value="0">
+    </div>
+    <div>
+      <div class="xr-drawer-row"><span>Position Y (Up / Down):</span><span id="val-pos-y">0px</span></div>
+      <input type="range" id="slider-pos-y" min="-260" max="260" step="5" value="0">
+    </div>
+    <div>
+      <div class="xr-drawer-row"><span>3D Depth (Z):</span><span id="val-pos-z">0px</span></div>
+      <input type="range" id="slider-pos-z" min="-200" max="200" step="5" value="0">
+    </div>
+
+    <!-- 360° Rotation Sliders -->
+    <div>
+      <div class="xr-drawer-row"><span>Rotate X (Tilt):</span><span id="val-xr-rx">14°</span></div>
+      <input type="range" id="slider-xr-rx" min="-180" max="180" step="2" value="14">
+    </div>
+    <div>
+      <div class="xr-drawer-row"><span>Rotate Y (360° Spin):</span><span id="val-xr-ry">-14°</span></div>
+      <input type="range" id="slider-xr-ry" min="-180" max="180" step="2" value="-14">
+    </div>
+    <div>
+      <div class="xr-drawer-row"><span>Rotate Z (Roll):</span><span id="val-xr-rz">0°</span></div>
+      <input type="range" id="slider-xr-rz" min="-180" max="180" step="2" value="0">
+    </div>
+
+    <button class="xr-drawer-btn" id="btn-reset-xr-all">
+      <i data-lucide="rotate-ccw" style="width:14px;height:14px;"></i>
+      <span>Reset Position & 360°</span>
+    </button>
+  </aside>
+
+  <!-- 3D / AR / VR Dual-Eye Stage -->
+  <main class="xr-stage-container" id="xr-stage">
+    <!-- Left / Main Eye -->
+    <div class="eye-viewport" id="eye-left">
+      <div class="vr-reticle"></div>
+      <div class="xr-rig" id="xr-rig-left">
+        <div class="xr-media-card">
+          <div class="xr-media-inner">
+            <div class="xr-media-viewport">
+              <img class="xr-media-el" id="left-img" src="" alt="Slide">
+              <video class="xr-media-el" id="left-vid" autoplay muted loop playsinline style="display:none;"></video>
+            </div>
+            <div class="xr-caption-bar">
+              <div class="xr-caption-text">
+                <div class="xr-caption-title" id="left-badge-title">Motion Graphics</div>
+                <div class="xr-caption-sub" id="left-badge-sub">Kinetic Animations</div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="xr-pill-bar">
+          <div>
+            <div class="xr-pill-title" id="left-pill-title">Search here...</div>
+            <div class="xr-pill-sub" id="left-pill-sub">Glassmorphism Futuristic Capsule</div>
+          </div>
+          <div class="xr-pill-icon">
+            <i data-lucide="sparkles" style="width:20px;height:20px;"></i>
+          </div>
+        </div>
+        <div class="xr-ground-plane">
+          <div class="xr-ground-shadow"></div>
+          <div class="xr-ground-glow"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Right Eye (Only visible in VR Dual-Eye Mode) -->
+    <div class="eye-viewport" id="eye-right">
+      <div class="vr-reticle"></div>
+      <div class="xr-rig" id="xr-rig-right">
+        <div class="xr-media-card">
+          <div class="xr-media-inner">
+            <div class="xr-media-viewport">
+              <img class="xr-media-el" id="right-img" src="" alt="Slide">
+              <video class="xr-media-el" id="right-vid" autoplay muted loop playsinline style="display:none;"></video>
+            </div>
+            <div class="xr-caption-bar">
+              <div class="xr-caption-text">
+                <div class="xr-caption-title" id="right-badge-title">Motion Graphics</div>
+                <div class="xr-caption-sub" id="right-badge-sub">Kinetic Animations</div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="xr-pill-bar">
+          <div>
+            <div class="xr-pill-title" id="right-pill-title">Search here...</div>
+            <div class="xr-pill-sub" id="right-pill-sub">Glassmorphism Futuristic Capsule</div>
+          </div>
+          <div class="xr-pill-icon">
+            <i data-lucide="sparkles" style="width:20px;height:20px;"></i>
+          </div>
+        </div>
+        <div class="xr-ground-plane">
+          <div class="xr-ground-shadow"></div>
+          <div class="xr-ground-glow"></div>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <!-- Bottom Mobile Navigation -->
+  <div class="mobile-bottombar">
+    <button class="nav-btn" id="btn-prev" title="Previous Slide">
+      <i data-lucide="chevron-left" style="width:18px;height:18px;"></i>
+    </button>
+    <span class="slide-badge-counter" id="slide-counter">1 / 1</span>
+    <button class="nav-btn" id="btn-next" title="Next Slide">
+      <i data-lucide="chevron-right" style="width:18px;height:18px;"></i>
+    </button>
+    <button class="nav-btn" id="btn-upload-mobile" title="Upload Photo or Video">
+      <i data-lucide="upload" style="width:16px;height:16px;"></i>
+    </button>
+    <input type="file" id="mobile-file-input" accept="image/*,video/*" style="display:none;">
+  </div>
+
+  <script>
+    const STORAGE_KEY = 'AURA_GLASS_SLIDES_V4';
+    const DEFAULT_SLIDES = [
+      {
+        id: 'slide-1',
+        title: 'Search here...',
+        subtitle: 'Glassmorphism Futuristic Capsule Interface',
+        badgeTitle: 'Motion Graphics',
+        badgeSub: 'Kinetic Animations',
+        badgeImg: 'https://images.unsplash.com/photo-1600585154340-be6161a56a0c?w=1200&auto=format&fit=crop&q=85',
+        hue: 275,
+        showMediaBox: true
+      },
+      {
+        id: 'slide-2',
+        title: 'AR / VR Mobile Ready',
+        subtitle: 'Move phone or use VR headset for 3D depth',
+        badgeTitle: 'Spatial Glass 3D',
+        badgeSub: 'Interactive AR & VR View',
+        badgeImg: 'https://images.unsplash.com/photo-1600596542815-ffad4c1539a9?w=1200&auto=format&fit=crop&q=85',
+        hue: 195,
+        showMediaBox: true
+      }
+    ];
+
+    let slides = [];
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (raw) slides = JSON.parse(raw);
+    } catch (e) {}
+    if (!slides || !slides.length) slides = DEFAULT_SLIDES;
+
+    let currentIndex = 0;
+    let currentMode = '3d';
+    let arStream = null;
+    let gyroEnabled = false;
+    let baseAlpha = null, baseBeta = null;
+    let touchRotX = 14, touchRotY = -14, touchRotZ = 0, stageScale = 1;
+    let posX = 0, posY = 0, posZ = 0, panelVis = 1;
+    let dragMoveMode = false, auto360Active = false;
+
+    try {
+      const gsRaw = localStorage.getItem('AURA_GLOBAL_SCENE_V4');
+      if (gsRaw) {
+        const gs = JSON.parse(gsRaw);
+        if (gs.rotX !== undefined) touchRotX = gs.rotX;
+        if (gs.rotY !== undefined) touchRotY = gs.rotY;
+        if (gs.rotZ !== undefined) touchRotZ = gs.rotZ;
+      }
+    } catch (e) {}
+
+    const arCameraVideo = document.getElementById('ar-camera-video');
+    const xrToast = document.getElementById('xr-toast');
+    const rigLeft = document.getElementById('xr-rig-left');
+    const rigRight = document.getElementById('xr-rig-right');
+    const slideCounter = document.getElementById('slide-counter');
+
+    function showToast(msg) {
+      xrToast.innerText = msg;
+      xrToast.style.display = 'block';
+      clearTimeout(showToast._t);
+      showToast._t = setTimeout(() => { xrToast.style.display = 'none'; }, 2800);
+    }
+
+    function openVideoDB() {
+      return new Promise((resolve, reject) => {
+        if (!window.indexedDB) return reject();
+        const req = indexedDB.open('AURA_MEDIA_DB', 1);
+        req.onupgradeneeded = (e) => {
+          const db = e.target.result;
+          if (!db.objectStoreNames.contains('videos')) db.createObjectStore('videos');
+        };
+        req.onsuccess = (e) => resolve(e.target.result);
+        req.onerror = () => reject();
+      });
+    }
+
+    async function restoreVideosFromDB() {
+      try {
+        const db = await openVideoDB();
+        const tx = db.transaction('videos', 'readonly');
+        const store = tx.objectStore('videos');
+        let changed = false;
+        await Promise.all(slides.map(s => new Promise(res => {
+          if (s.mediaType !== 'video') return res();
+          const req = store.get(s.id);
+          req.onsuccess = () => {
+            if (req.result) {
+              s.videoUrl = URL.createObjectURL(req.result);
+              changed = true;
+            }
+            res();
+          };
+          req.onerror = () => res();
+        })));
+        if (changed) renderSlide();
+      } catch (e) {}
+    }
+
+    function syncEye(prefix, slide) {
+      const img = document.getElementById(`${prefix}-img`);
+      const vid = document.getElementById(`${prefix}-vid`);
+      const bTitle = document.getElementById(`${prefix}-badge-title`);
+      const bSub = document.getElementById(`${prefix}-badge-sub`);
+      const pTitle = document.getElementById(`${prefix}-pill-title`);
+      const pSub = document.getElementById(`${prefix}-pill-sub`);
+
+      bTitle.innerText = slide.badgeTitle || 'Motion Graphics';
+      bSub.innerText = slide.badgeSub || 'Kinetic Animations';
+      pTitle.innerText = slide.title || 'Search here...';
+      pSub.innerText = slide.subtitle || '';
+
+      const showBox = slide.showMediaBox !== false;
+      if (showBox && slide.mediaType === 'video' && slide.videoUrl) {
+        img.style.display = 'none';
+        vid.style.display = 'block';
+        vid.loop = true;
+        vid.muted = true;
+        vid.playsInline = true;
+        if (vid.src !== slide.videoUrl) {
+          vid.src = slide.videoUrl;
+          vid.load();
+        }
+        vid.play().catch(() => {});
+      } else {
+        vid.style.display = 'none';
+        vid.pause();
+        img.style.display = 'block';
+        img.src = slide.badgeImg || DEFAULT_SLIDES[0].badgeImg;
+      }
+    }
+
+    function renderSlide() {
+      const current = slides[currentIndex];
+      const showBox = current.showMediaBox !== false;
+      rigLeft.classList.toggle('text-only', !showBox);
+      rigRight.classList.toggle('text-only', !showBox);
+
+      document.documentElement.style.setProperty('--theme-hue', current.hue !== undefined ? current.hue : 275);
+      slideCounter.innerText = `${currentIndex + 1} / ${slides.length}`;
+
+      syncEye('left', current);
+      if (currentMode === 'vr') syncEye('right', current);
+    }
+
+    const xrDrawer = document.getElementById('xr-drawer');
+    const sliderPanelVis = document.getElementById('slider-panel-vis');
+    const sliderPosX = document.getElementById('slider-pos-x');
+    const sliderPosY = document.getElementById('slider-pos-y');
+    const sliderPosZ = document.getElementById('slider-pos-z');
+    const sliderXrRx = document.getElementById('slider-xr-rx');
+    const sliderXrRy = document.getElementById('slider-xr-ry');
+    const sliderXrRz = document.getElementById('slider-xr-rz');
+
+    function applyRigTransform(rx = touchRotX, ry = touchRotY, rz = touchRotZ) {
+      touchRotX = rx;
+      touchRotY = ry;
+      touchRotZ = rz;
+      document.documentElement.style.setProperty('--rot-x', `${rx}deg`);
+      document.documentElement.style.setProperty('--rot-y', `${ry}deg`);
+      document.documentElement.style.setProperty('--rot-z', `${rz}deg`);
+      document.documentElement.style.setProperty('--pos-x', `${posX}px`);
+      document.documentElement.style.setProperty('--pos-y', `${posY}px`);
+      document.documentElement.style.setProperty('--pos-z', `${posZ}px`);
+      document.documentElement.style.setProperty('--panel-vis', panelVis);
+      document.documentElement.style.setProperty('--stage-scale', stageScale);
+
+      if (sliderPanelVis) sliderPanelVis.value = panelVis;
+      if (sliderPosX) sliderPosX.value = posX;
+      if (sliderPosY) sliderPosY.value = posY;
+      if (sliderPosZ) sliderPosZ.value = posZ;
+      if (sliderXrRx) sliderXrRx.value = Math.round(rx);
+      if (sliderXrRy) sliderXrRy.value = Math.round(ry);
+      if (sliderXrRz) sliderXrRz.value = Math.round(rz);
+
+      const vVis = document.getElementById('val-panel-vis');
+      const vPx = document.getElementById('val-pos-x');
+      const vPy = document.getElementById('val-pos-y');
+      const vPz = document.getElementById('val-pos-z');
+      const vRx = document.getElementById('val-xr-rx');
+      const vRy = document.getElementById('val-xr-ry');
+      const vRz = document.getElementById('val-xr-rz');
+      if (vVis) vVis.innerText = `${Math.round(panelVis * 100)}%`;
+      if (vPx) vPx.innerText = `${Math.round(posX)}px`;
+      if (vPy) vPy.innerText = `${Math.round(posY)}px`;
+      if (vPz) vPz.innerText = `${Math.round(posZ)}px`;
+      if (vRx) vRx.innerText = `${Math.round(rx)}°`;
+      if (vRy) vRy.innerText = `${Math.round(ry)}°`;
+      if (vRz) vRz.innerText = `${Math.round(rz)}°`;
+    }
+
+    document.getElementById('btn-xr-controls').addEventListener('click', () => {
+      xrDrawer.classList.toggle('open');
+    });
+    document.getElementById('btn-close-xr-drawer').addEventListener('click', () => {
+      xrDrawer.classList.remove('open');
+    });
+
+    sliderPanelVis.addEventListener('input', (e) => {
+      panelVis = parseFloat(e.target.value);
+      applyRigTransform();
+    });
+    sliderPosX.addEventListener('input', (e) => { posX = parseInt(e.target.value, 10); applyRigTransform(); });
+    sliderPosY.addEventListener('input', (e) => { posY = parseInt(e.target.value, 10); applyRigTransform(); });
+    sliderPosZ.addEventListener('input', (e) => { posZ = parseInt(e.target.value, 10); applyRigTransform(); });
+    sliderXrRx.addEventListener('input', (e) => { touchRotX = parseInt(e.target.value, 10); applyRigTransform(); });
+    sliderXrRy.addEventListener('input', (e) => { touchRotY = parseInt(e.target.value, 10); applyRigTransform(); });
+    sliderXrRz.addEventListener('input', (e) => { touchRotZ = parseInt(e.target.value, 10); applyRigTransform(); });
+
+    const btnDragMoveMode = document.getElementById('btn-drag-move-mode');
+    btnDragMoveMode.addEventListener('click', () => {
+      dragMoveMode = !dragMoveMode;
+      btnDragMoveMode.classList.toggle('active', dragMoveMode);
+      showToast(dragMoveMode ? 'Drag screen to Move Bars Position' : 'Drag screen to Rotate 360°');
+    });
+
+    const btnAuto360 = document.getElementById('btn-auto-360');
+    btnAuto360.addEventListener('click', () => {
+      auto360Active = !auto360Active;
+      btnAuto360.classList.toggle('active', auto360Active);
+    });
+
+    function spinLoop() {
+      if (auto360Active) {
+        touchRotY = ((touchRotY + 180.7) % 360) - 180;
+        applyRigTransform();
+      }
+      requestAnimationFrame(spinLoop);
+    }
+    spinLoop();
+
+    document.getElementById('btn-reset-xr-all').addEventListener('click', () => {
+      posX = 0; posY = 0; posZ = 0;
+      touchRotX = 14; touchRotY = -14; touchRotZ = 0;
+      panelVis = 1; stageScale = 1;
+      auto360Active = false;
+      btnAuto360.classList.remove('active');
+      applyRigTransform();
+      showToast('Position, 360° & Glass Reset');
+    });
+
+    /* Mode Switching: 3D / AR Camera / VR Dual-Eye */
+    async function setMode(mode) {
+      currentMode = mode;
+      document.body.classList.remove('mode-3d', 'mode-ar', 'mode-vr');
+      document.body.classList.add(`mode-${mode}`);
+      document.querySelectorAll('.mode-btn').forEach(b => b.classList.toggle('active', b.dataset.mode === mode));
+
+      if (mode === 'ar') {
+        await startARCamera();
+        enableGyro();
+      } else {
+        stopARCamera();
+      }
+
+      if (mode === 'vr') {
+        if (document.documentElement.requestFullscreen && !document.fullscreenElement) {
+          document.documentElement.requestFullscreen().catch(() => {});
+        }
+        enableGyro();
+        syncEye('right', slides[currentIndex]);
+        showToast('VR Dual-Eye Mode Active — Tap screen for Next Slide');
+      } else if (mode === '3d') {
+        if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+      }
+    }
+
+    async function startARCamera() {
+      if (arStream) return;
+      try {
+        arStream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: 'environment' } },
+          audio: false
+        });
+        arCameraVideo.srcObject = arStream;
+        showToast('AR Camera Active — Move phone to view in 3D');
+      } catch (err) {
+        showToast('Camera permission needed for AR mode');
+      }
+    }
+
+    function stopARCamera() {
+      if (arStream) {
+        arStream.getTracks().forEach(t => t.stop());
+        arStream = null;
+        arCameraVideo.srcObject = null;
+      }
+    }
+
+    /* Gyroscope Head / Phone Tracking (iOS + Android) */
+    async function enableGyro() {
+      if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
+        try {
+          const perm = await DeviceOrientationEvent.requestPermission();
+          if (perm !== 'granted') {
+            showToast('Gyroscope permission denied');
+            return;
+          }
+        } catch (e) {}
+      }
+      gyroEnabled = true;
+      baseAlpha = null;
+      baseBeta = null;
+      document.getElementById('btn-gyro').classList.add('active');
+    }
+
+    window.addEventListener('deviceorientation', (e) => {
+      if (!gyroEnabled || e.alpha === null || e.beta === null) return;
+      if (baseAlpha === null) {
+        baseAlpha = e.alpha;
+        baseBeta = e.beta;
+      }
+      let dAlpha = e.alpha - baseAlpha;
+      if (dAlpha > 180) dAlpha -= 360;
+      if (dAlpha < -180) dAlpha += 360;
+      const dBeta = e.beta - baseBeta;
+
+      const rx = Math.max(-35, Math.min(35, 8 - dBeta * 0.65));
+      const ry = Math.max(-45, Math.min(45, dAlpha * 0.75));
+      applyRigTransform(rx, ry, 0);
+    });
+
+    /* Touch & Mouse Gestures: Full 360° Rotate or Drag-to-Move Position, Pinch to Zoom */
+    const xrStage = document.getElementById('xr-stage');
+    let touchStartX = 0, touchStartY = 0, baseDragRx = 14, baseDragRy = -14, baseDragPx = 0, baseDragPy = 0;
+    let initialPinchDist = 0, initialScale = 1, moved = false, isMouseDown = false;
+
+    function startDrag(x, y) {
+      touchStartX = x;
+      touchStartY = y;
+      baseDragRx = touchRotX;
+      baseDragRy = touchRotY;
+      baseDragPx = posX;
+      baseDragPy = posY;
+      moved = false;
+    }
+
+    function moveDrag(x, y) {
+      const dx = x - touchStartX;
+      const dy = y - touchStartY;
+      if (Math.abs(dx) > 6 || Math.abs(dy) > 6) moved = true;
+      if (dragMoveMode) {
+        posX = Math.max(-320, Math.min(320, baseDragPx + dx));
+        posY = Math.max(-260, Math.min(260, baseDragPy + dy));
+        applyRigTransform();
+      } else if (!gyroEnabled) {
+        touchRotY = ((baseDragRy + dx * 0.45 + 180) % 360 + 360) % 360 - 180;
+        touchRotX = Math.max(-180, Math.min(180, baseDragRx - dy * 0.35));
+        applyRigTransform();
+      }
+    }
+
+    xrStage.addEventListener('mousedown', (e) => {
+      isMouseDown = true;
+      startDrag(e.clientX, e.clientY);
+    });
+    window.addEventListener('mousemove', (e) => {
+      if (!isMouseDown) return;
+      moveDrag(e.clientX, e.clientY);
+    });
+    window.addEventListener('mouseup', () => { isMouseDown = false; });
+
+    xrStage.addEventListener('touchstart', (e) => {
+      if (e.touches.length === 1) {
+        startDrag(e.touches[0].clientX, e.touches[0].clientY);
+      } else if (e.touches.length === 2) {
+        initialPinchDist = Math.hypot(
+          e.touches[0].clientX - e.touches[1].clientX,
+          e.touches[0].clientY - e.touches[1].clientY
+        );
+        initialScale = stageScale;
+      }
+    }, { passive: true });
+
+    xrStage.addEventListener('touchmove', (e) => {
+      if (e.touches.length === 1) {
+        moveDrag(e.touches[0].clientX, e.touches[0].clientY);
+      } else if (e.touches.length === 2) {
+        const dist = Math.hypot(
+          e.touches[0].clientX - e.touches[1].clientX,
+          e.touches[0].clientY - e.touches[1].clientY
+        );
+        stageScale = Math.max(0.55, Math.min(1.8, initialScale * (dist / initialPinchDist)));
+        applyRigTransform();
+      }
+    }, { passive: true });
+
+    xrStage.addEventListener('touchend', (e) => {
+      if (currentMode === 'vr' && !moved) {
+        currentIndex = (currentIndex + 1) % slides.length;
+        renderSlide();
+      }
+    });
+
+    /* Navigation & Mobile Upload */
+    document.getElementById('btn-prev').addEventListener('click', () => {
+      currentIndex = (currentIndex - 1 + slides.length) % slides.length;
+      renderSlide();
+    });
+
+    document.getElementById('btn-next').addEventListener('click', () => {
+      currentIndex = (currentIndex + 1) % slides.length;
+      renderSlide();
+    });
+
+    document.querySelectorAll('.mode-btn').forEach(btn => {
+      btn.addEventListener('click', () => setMode(btn.dataset.mode));
+    });
+
+    document.getElementById('btn-gyro').addEventListener('click', () => {
+      if (gyroEnabled) {
+        gyroEnabled = false;
+        document.getElementById('btn-gyro').classList.remove('active');
+        applyRigTransform(10, -8, 0);
+      } else {
+        enableGyro();
+        showToast('Gyroscope Tracking Enabled');
+      }
+    });
+
+    document.getElementById('btn-recenter').addEventListener('click', () => {
+      baseAlpha = null;
+      baseBeta = null;
+      stageScale = 1;
+      touchRotX = 10;
+      touchRotY = -8;
+      applyRigTransform(10, -8, 0);
+      showToast('View Recentered');
+    });
+
+    const mobileFileInput = document.getElementById('mobile-file-input');
+    document.getElementById('btn-upload-mobile').addEventListener('click', () => mobileFileInput.click());
+    mobileFileInput.addEventListener('change', async (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      if (file.type.startsWith('video/')) {
+        const url = URL.createObjectURL(file);
+        slides[currentIndex].mediaType = 'video';
+        slides[currentIndex].videoUrl = url;
+        slides[currentIndex].showMediaBox = true;
+        try {
+          const db = await openVideoDB();
+          db.transaction('videos', 'readwrite').objectStore('videos').put(file, slides[currentIndex].id);
+        } catch (err) {}
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(slides));
+        renderSlide();
+      } else if (file.type.startsWith('image/')) {
+        const reader = new FileReader();
+        reader.onload = (ev) => {
+          slides[currentIndex].mediaType = 'image';
+          delete slides[currentIndex].videoUrl;
+          slides[currentIndex].badgeImg = ev.target.result;
+          slides[currentIndex].showMediaBox = true;
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(slides));
+          renderSlide();
+        };
+        reader.readAsDataURL(file);
+      }
+    });
+
+    lucide.createIcons();
+    applyRigTransform();
+    renderSlide();
+    restoreVideosFromDB();
+  </script>
+</body>
+</html>
+
+{
+  "name": "AURA 3D AR/VR Studio",
+  "short_name": "AURA AR/VR",
+  "description": "Futuristic Liquid Glass 3D Slideshow in Mobile AR & VR",
+  "start_url": "./ar-vr-mobile.html",
+  "display": "fullscreen",
+  "orientation": "any",
+  "background_color": "#050508",
+  "theme_color": "#7c3aed",
+  "icons": [
+    {
+      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%23a855f7'/%3E%3Cstop offset='100%25' stop-color='%2306b6d4'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='192' height='192' rx='44' fill='%2307070b'/%3E%3Crect x='24' y='44' width='144' height='104' rx='24' fill='url(%23g)' fill-opacity='0.3' stroke='white' stroke-width='6'/%3E%3Ctext x='96' y='112' text-anchor='middle' fill='white' font-family='sans-serif' font-size='44' font-weight='bold'%3EAR%3C/text%3E%3C/svg%3E",
+      "sizes": "192x192",
+      "type": "image/svg+xml"
+    }
+  ]
+}
